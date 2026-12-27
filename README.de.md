@@ -51,9 +51,9 @@ Ein einziges Binary (`v0.1.0-alpha`, 26.12.2026) bedient drei unterschiedliche M
 <a id="warum-ikarus"></a>
 ## Warum ich Project: Ikarus gebaut habe *(Notiz des Autors)*
 
-> Meine Grundausbildung liegt in der **Mess- und Prüftechnik**. Mein erster PC war ein **Sanyo MBC-555** (wer weiss, was das war, weiss in etwa auch, wie alt ich bin). Danach ging es in den Bereich **Medical Imaging**, wo ich mich auf Digital Imaging und später Digitale Tomographie spezialisiert habe — in Rollen in R&D, Produktmanagement und als Bereichsleiter. Heute verbringe ich die meiste Zeit mit **Prozess-Simulationen**.
+> Meine Grundausbildung liegt in der **Mess- und Prüftechnik**. Mein erster PC war ein **Sanyo MBC-555** (wer weiss, was das war, weiss in etwa auch, wie alt ich bin). Danach ging es in den Bereich **Medical Imaging** — konkret **Röntgen- und digitale Röntgenbildgebung** sowie später **Digitale Tomographie** — in Rollen in R&D, Produktmanagement und als Bereichsleiter. Heute verbringe ich die meiste Zeit mit **Prozess-Simulationen**.
 >
-> Wieso jetzt eine eigene Inferenz-Engine bauen? Zum einen, weil ich «billig» bin: Ich will und kann nicht einsehen, die heutigen Preise für eine RTX-GPU oder DDR5-RAM zu zahlen, und habe deshalb bewusst auf ein System mit damals sehr erschwinglichen Karten und normalem DDR4-RAM gesetzt. Zum anderen, weil ich genau solche technischen Challenges liebe — und die Werkzeuge, die wir heute haben, so etwas überhaupt erst ermöglichen.
+> Wieso jetzt eine eigene Inferenz-Engine bauen? Erstens muss es bei meiner beruflichen Arbeit mit AI zwingend **lokale AI** sein — schon allein wegen Datenschutz und NDAs kommen Cloud-APIs dafür nicht infrage. Zweitens, weil ich «billig» bin: Ich will und kann nicht einsehen, die heutigen Preise für eine RTX-GPU oder DDR5-RAM zu zahlen, und habe deshalb bewusst auf ein System mit damals sehr erschwinglichen Karten und normalem DDR4-RAM gesetzt. Drittens, weil ich genau solche technischen Challenges liebe — und die Werkzeuge, die wir heute haben, so etwas überhaupt erst ermöglichen.
 >
 > Die Herausforderung, wirklich alles aus der Hardware herauszuholen, was drinsteckt, motiviert mich. Nebenbei lernt man die Werkzeuge, mit denen man arbeitet — Claude, Antigravity, Codex, Qwen Code, DeepSeek Harness usw. — sehr genau kennen, einschliesslich ihrer Grenzen.
 

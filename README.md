@@ -52,9 +52,9 @@ One unified binary (`v0.1.0-alpha`, 2026-12-26) serves three distinct model arch
 <a id="why-ikarus"></a>
 ## Why I Built Project: Ikarus *(Author's Note)*
 
-> My original training is in **test and measurement engineering**. My first PC was a **Sanyo MBC-555** (if you know what that is, you have a pretty good idea how old I am). After that I moved into **medical imaging**, specializing in digital imaging and later digital tomography, working across R&D, product management, and as a department head. Today, most of my time goes into **process simulations**.
+> My original training is in **test and measurement engineering**. My first PC was a **Sanyo MBC-555** (if you know what that is, you have a pretty good idea how old I am). After that I moved into **medical imaging** — specifically **X-ray and digital X-ray imaging**, and later **digital tomography** — working across R&D, product management, and as a department head. Today, most of my time goes into **process simulations**.
 >
-> So why build my own LLM inference engine now? First, because I am "cheap": I neither want to nor can justify paying current RTX GPU or DDR5 RAM prices, so I deliberately built a system around cards that were very affordable when I bought them and standard DDR4 RAM. Second, because I simply love this kind of engineering challenge — and the tools we have today actually make it possible to pull something like this off.
+> So why build my own LLM inference engine now? First, whenever I use AI professionally, it **has to run locally** — data privacy and NDAs alone rule out cloud APIs. Second, because I am "cheap": I neither want to nor can justify paying current RTX GPU or DDR5 RAM prices, so I deliberately built a system around cards that were very affordable when I bought them and standard DDR4 RAM. Third, because I simply love this kind of engineering challenge — and the tools we have today actually make it possible to pull something like this off.
 >
 > Pushing the hardware to get everything out of it that's in there is what motivates me. Along the way, you also get to know the tools you work with — Claude, Antigravity, Codex, Qwen Code, DeepSeek Harness, etc. — in real depth, including where their limits are.
 
