@@ -1,0 +1,12 @@
+== res_de_full.txt
+full: Tiefe 1 84/160 = 0.525 · Tiefe 2 (bedingt) 37/84 = 0.440
+== res_de_stream.txt
+stream: Tiefe 1 84/160 = 0.525 · Tiefe 2 (bedingt) 41/84 = 0.488
+== res_de_swap.txt
+swap: Tiefe 1 0/160 = 0.000 · Tiefe 2 (bedingt) 0/0 = 0.000
+== res_py_full.txt
+full: Tiefe 1 148/160 = 0.925 · Tiefe 2 (bedingt) 134/147 = 0.912
+== res_py_stream.txt
+stream: Tiefe 1 148/160 = 0.925 · Tiefe 2 (bedingt) 136/147 = 0.925
+== res_py_swap.txt
+swap: Tiefe 1 0/160 = 0.000 · Tiefe 2 (bedingt) 0/0 = 0.000

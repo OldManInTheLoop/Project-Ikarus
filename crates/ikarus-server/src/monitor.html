@@ -1,0 +1,646 @@
+<!doctype html>
+<html lang="de" data-theme="dark">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ikarus API Monitor</title>
+<link rel="icon" type="image/png" sizes="64x64" href="/favicon.png?v=2">
+<style>
+:root{--bg:#0d1117;--surface:#161b22;--surface2:#1f2630;--line:#2d3643;--line-soft:#212832;--ink:#e6edf3;--muted:#8b949e;--accent:#3fb950;--accent-tint:rgba(63,185,80,.14);--warn:#d29922;--warn-tint:rgba(210,153,34,.16);--err:#f85149;--err-tint:rgba(248,81,73,.16);--blue:#58a6ff;--blue-tint:rgba(88,166,255,.15);--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;--sans:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+[data-theme="light"]{--bg:#f6f8fa;--surface:#ffffff;--surface2:#eef1f5;--line:#d0d7de;--line-soft:#e5e9ee;--ink:#1f2328;--muted:#59636e;--accent:#1a7f37;--accent-tint:rgba(26,127,55,.12);--warn:#9a6700;--warn-tint:rgba(154,103,0,.14);--err:#cf222e;--err-tint:rgba(207,34,46,.12);--blue:#0969da;--blue-tint:rgba(9,105,218,.12)}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 var(--sans)}
+header{padding:12px 28px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);background:var(--surface);gap:12px;flex-wrap:wrap}
+.brand{font-size:21px;font-weight:700;letter-spacing:-.4px;display:flex;align-items:center;gap:10px}
+.brand span{font-size:12px;font-weight:500;color:var(--muted)}
+button,input,select{font:inherit;color:inherit;background:var(--surface2);border:1px solid var(--line);border-radius:8px;padding:6px 11px}
+button{cursor:pointer}button:hover,select:hover{border-color:var(--accent)}
+main{max-width:1540px;margin:auto;padding:22px 28px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin-bottom:20px}
+.card{padding:15px 18px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.label{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.7px;display:flex;align-items:center;gap:7px}
+.value{font-size:24px;font-weight:600;margin-top:4px}
+.sub{font-size:12px;color:var(--muted);margin-top:3px;font-family:var(--mono);overflow-wrap:anywhere}
+.dot{width:9px;height:9px;border-radius:50%;display:inline-block;background:var(--muted)}
+.dot.ready{background:var(--accent)}.dot.busy{background:var(--warn)}.dot.faulted{background:var(--err)}
+.panel{border:1px solid var(--line);border-radius:12px;background:var(--surface);overflow:hidden}
+.panel-bar{padding:13px 18px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.panel-bar h2{margin:0;font-size:16px}
+.filters{display:flex;gap:8px;flex-wrap:wrap}
+.workspace{display:grid;grid-template-columns:minmax(330px,37%) minmax(0,1fr);min-height:520px}
+.requests{border-right:1px solid var(--line);max-height:660px;overflow:auto}
+.req{display:block;width:100%;border:0;border-bottom:1px solid var(--line-soft);border-radius:0;padding:13px 16px;text-align:left;background:transparent}
+.req:hover{background:var(--surface2)}.req.sel{background:var(--accent-tint);box-shadow:inset 3px 0 var(--accent)}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.ep{font:12px var(--mono);margin:5px 0 4px;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.tag{font-size:11px;border-radius:5px;padding:2px 7px;background:var(--surface2);color:var(--muted);white-space:nowrap}
+.tag.completed{color:var(--accent);background:var(--accent-tint)}
+.tag.generating{color:var(--warn);background:var(--warn-tint)}
+.tag.error{color:var(--err);background:var(--err-tint)}
+.tag.cancelled{color:var(--muted);background:var(--surface2);text-decoration:line-through}
+.tag.tools{color:var(--blue);background:var(--blue-tint)}
+.small{font-size:12px;color:var(--muted)}
+.detail{min-width:0;padding:18px}
+.empty{padding:80px 20px;text-align:center;color:var(--muted)}
+.facts{display:grid;grid-template-columns:repeat(4,1fr);gap:9px;margin:14px 0}
+.fact{background:var(--bg);border:1px solid var(--line-soft);border-radius:8px;padding:8px 10px}
+.fact span{display:block;font-size:11px;color:var(--muted)}.fact b{font-size:15px;font-weight:600;font-family:var(--mono)}
+.tabs{display:flex;gap:6px;border-bottom:1px solid var(--line);padding-bottom:8px;align-items:center;flex-wrap:wrap}
+.tabs button{background:transparent;border-color:transparent;font-size:13px;padding:5px 10px}
+.tabs button.on{background:var(--surface2);color:var(--accent);border-color:var(--line)}
+.tabs .right{margin-left:auto;border-color:var(--line)}
+pre{margin:12px 0 0;padding:14px;background:var(--bg);border:1px solid var(--line-soft);border-radius:9px;font:12px/1.55 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;max-height:430px;overflow:auto;min-height:200px}
+footer{margin-top:12px;font-size:12px;color:var(--muted);display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px}
+@media(max-width:920px){.workspace{grid-template-columns:1fr}.requests{border-right:0;border-bottom:1px solid var(--line);max-height:260px}.facts{grid-template-columns:repeat(2,1fr)}}
+.kv{border-collapse:collapse;width:100%;font-family:var(--mono);font-size:12px}
+.kv th{text-align:left;color:var(--muted);font-weight:500;padding:4px 12px 4px 0}
+.kv td{padding:4px 12px 4px 0;border-top:1px solid var(--line-soft);white-space:nowrap}
+.kv .bar{width:40%}.kv .bar i{display:block;height:8px;border-radius:4px;min-width:3px}
+.tag.kv-vram{background:var(--accent-tint);color:var(--accent)}.tag.kv-ram{background:var(--warn-tint);color:var(--warn)}.tag.kv-ssd{background:var(--surface2);color:var(--muted)}
+i.kv-vram{background:var(--accent)}i.kv-ram{background:var(--warn)}i.kv-ssd{background:var(--muted)}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><img src="/favicon.png" alt="" width="26" height="26" style="border-radius:6px;display:block">Ikarus <span id="brandSub">Arc Pro B70 · Local API Monitor</span></div>
+  <div style="display:flex;gap:8px;align-items:center">
+    <span id="updated" class="small">Verbinde…</span>
+    <!-- Sprachumschalter DE / EN / IT / FR -->
+    <select id="langSel" aria-label="Language">
+      <option value="de">DE</option>
+      <option value="en">EN</option>
+      <option value="it">IT</option>
+      <option value="fr">FR</option>
+    </select>
+    <button id="themeBtn">Hell / Dunkel</button>
+  </div>
+</header>
+<main>
+  <div class="small" id="perf" style="padding:8px 0;line-height:1.6"></div>
+  <div class="cards" id="cards"></div>
+  <!-- Hardware-, RAM-, CPU-Worker-, Experten-VRAM- und Energie-Karten -->
+  <div class="cards" id="hwCards"></div>
+  <section class="panel" style="margin-bottom:14px">
+    <div class="panel-bar">
+      <h2><span data-i18n="kvHeading">Gespräche im KV-Cache</span> <span id="kvCount" class="small"></span></h2>
+    </div>
+    <div id="kvList" style="padding:10px 14px;overflow-x:auto"></div>
+  </section>
+  <section class="panel">
+    <div class="panel-bar">
+      <h2><span data-i18n="reqHeading">Anfragen</span> <span id="reqCount" class="small"></span></h2>
+      <div class="filters">
+        <input id="search" data-i18n-placeholder="searchPlaceholder" placeholder="Suche ID / Endpoint / Text…">
+        <select id="statusFilter">
+          <option value="all" data-i18n="stAll">Alle Status</option>
+          <option value="generating" data-i18n="stGenerating">Aktiv</option>
+          <option value="completed" data-i18n="stCompleted">Abgeschlossen</option>
+          <option value="error" data-i18n="stError">Fehler</option>
+          <option value="cancelled" data-i18n="stCancelled">Abgebrochen</option>
+        </select>
+      </div>
+    </div>
+    <div class="workspace">
+      <div class="requests" id="reqList"></div>
+      <div class="detail" id="detail">
+        <div class="empty"><strong data-i18n="selectReqTitle">Anfrage auswählen</strong><br><span data-i18n="selectReqHint">Klicke links auf eine Anfrage, um Ausgabe, Tool-Calls, Prompt &amp; Raw-JSON zu inspizieren.</span></div>
+      </div>
+    </div>
+  </section>
+  <footer>
+    <span data-i18n="footerLocal">Letzte 100 Anfragen im RAM · 100 % lokal auf dieser Maschine</span>
+    <span id="footerEp">Endpoints: /v1/chat/completions · /v1/completions · /v1/models · /props · /health · /api/monitor</span>
+  </footer>
+</main>
+<script>
+// Mehrsprachigkeit (DE / EN / IT / FR) für den lokalen Ikarus-Monitor.
+const I18N={
+  de:{
+    locale:'de-CH',
+    title:'Ikarus API Monitor',
+    brandSub:'Lokaler API-Monitor',
+    connecting:'Verbinde…',
+    live:'Live',
+    offline:'Offline',
+    themeBtn:'Hell / Dunkel',
+    perfPrefix:'Gesamt seit Start · reine Scheduler-Schritte',
+    draftsAccepted:'Entwürfe angenommen',
+    engineStatus:'Engine-Status',
+    engineStates:{ready:'BEREIT',busy:'AKTIV',faulted:'FEHLER'},
+    slotsLabel:'Anfragen / Slots',
+    uptime:'Laufzeit',
+    lastReqDecode:'Letzte Anfrage · Decode',
+    promptToTok1:'Prompt bis Token 1',
+    totalsCache:'Gesamt & Cache',
+    reqsUnit:'Anfr.',
+    cacheHit:'Cache-Treffer',
+    genLabel:'Gen',
+    gpuCard:'Karte',
+    noGpu:'Keine Karte erkannt',
+    noTelemetry:'Telemetrie nicht verfügbar',
+    sysRam:'System-RAM',
+    free:'Frei',
+    process:'Prozess',
+    swap:'Swap',
+    cpuWorkers:'CPU-Worker',
+    workerUnit:'Worker',
+    missingExpertsPct:p=>`rechnen ${p}% der fehlenden Experten`,
+    host:'Host',
+    expertsVram:'Experten im VRAM',
+    noMoePool:'Kein MoE-Pool aktiv',
+    layersOf:(l,n)=>`${l} Schichten mit je ${n}`,
+    pool:'Pool',
+    hit:'Treffer',
+    copyBytes:'Kopie',
+    allInVram:(l,n)=>`Alle im VRAM · ${l} Schichten mit je ${n}`,
+    kvCache:'KV-Cache',
+    inRam:'im RAM',
+    onSsd:'auf der SSD',
+    inVram:'im VRAM',
+    pleSsd:'PLE von der SSD',
+    readUnit:'gelesen',
+    noPle:'Keine PLE',
+    noPleSub:'Dieses Modell hat keine PLE-Tabelle',
+    pleStats:(rows,reads,avg)=>`${rows} Zeilen · ${reads} Zugriffe · Ø ${avg} ms`,
+    noReadsYet:'Noch kein Zugriff',
+    energyToken:'Energie / Token',
+    activeEnergy:'Aktiv',
+    noEnergyYet:'Noch keine aktive Energie gemessen',
+    kvHeading:'Gespräche im KV-Cache',
+    sharedHeads:n=>`${n} gemeinsame Anfänge im RAM`,
+    thPlace:'Ort',thState:'Zustand',thSlot:'Slot',thTokens:'Token',thData:'Daten',
+    kvRunning:'läuft',kvReady:'bereit',kvParked:'geparkt',
+    noTalks:'Noch keine Gespräche',
+    reqHeading:'Anfragen',
+    searchPlaceholder:'Suche ID / Endpoint / Text…',
+    stAll:'Alle Status',stGenerating:'Aktiv',stCompleted:'Abgeschlossen',stError:'Fehler',stCancelled:'Abgebrochen',
+    noReqs:'Noch keine Anfragen',
+    selectReqTitle:'Anfrage auswählen',
+    selectReqHint:'Klicke links auf eine Anfrage, um Ausgabe, Tool-Calls, Prompt & Raw-JSON zu inspizieren.',
+    cached:'cached',
+    factPrompt:'Prompt-Token',
+    factCompletion:'Ausgabe',
+    factTtft:'Bis Token 1 inkl. Wartezeit',
+    factDecode:'Decode',
+    tabOutput:'Ausgabe',tabTools:'Tool-Calls',tabPrompt:'Formatierter Prompt',tabRaw:'Raw-Request',
+    copyBtn:'Kopieren',copiedBtn:'Kopiert',
+    emptyBody:'(leer)',emptyTools:'(keine tool_calls)',
+    footerLocal:'Letzte 100 Anfragen im RAM · 100 % lokal auf dieser Maschine',
+    endpoints:'Endpoints'
+  },
+  en:{
+    locale:'en-US',
+    title:'Ikarus API Monitor',
+    brandSub:'Local API Monitor',
+    connecting:'Connecting…',
+    live:'Live',
+    offline:'Offline',
+    themeBtn:'Light / Dark',
+    perfPrefix:'Total since start · pure scheduler steps',
+    draftsAccepted:'Drafts accepted',
+    engineStatus:'Engine Status',
+    engineStates:{ready:'READY',busy:'BUSY',faulted:'FAULTED'},
+    slotsLabel:'Requests / Slots',
+    uptime:'Uptime',
+    lastReqDecode:'Last Request · Decode',
+    promptToTok1:'Prompt to token 1',
+    totalsCache:'Totals & Cache',
+    reqsUnit:'Reqs',
+    cacheHit:'Cache hit',
+    genLabel:'Gen',
+    gpuCard:'GPU',
+    noGpu:'No GPU detected',
+    noTelemetry:'Telemetry unavailable',
+    sysRam:'System RAM',
+    free:'Free',
+    process:'Process',
+    swap:'Swap',
+    cpuWorkers:'CPU Workers',
+    workerUnit:'Workers',
+    missingExpertsPct:p=>`compute ${p}% of missing experts`,
+    host:'Host',
+    expertsVram:'Experts in VRAM',
+    noMoePool:'No MoE pool active',
+    layersOf:(l,n)=>`${l} layers × ${n}`,
+    pool:'Pool',
+    hit:'Hit',
+    copyBytes:'Copied',
+    allInVram:(l,n)=>`All in VRAM · ${l} layers × ${n}`,
+    kvCache:'KV Cache',
+    inRam:'in RAM',
+    onSsd:'on SSD',
+    inVram:'in VRAM',
+    pleSsd:'PLE from SSD',
+    readUnit:'read',
+    noPle:'No PLE',
+    noPleSub:'This model has no PLE table',
+    pleStats:(rows,reads,avg)=>`${rows} rows · ${reads} reads · avg ${avg} ms`,
+    noReadsYet:'No reads yet',
+    energyToken:'Energy / Token',
+    activeEnergy:'Active',
+    noEnergyYet:'No active energy measured yet',
+    kvHeading:'Conversations in KV Cache',
+    sharedHeads:n=>`${n} shared prefixes in RAM`,
+    thPlace:'Place',thState:'State',thSlot:'Slot',thTokens:'Tokens',thData:'Data',
+    kvRunning:'running',kvReady:'ready',kvParked:'parked',
+    noTalks:'No conversations yet',
+    reqHeading:'Requests',
+    searchPlaceholder:'Search ID / endpoint / text…',
+    stAll:'All statuses',stGenerating:'Active',stCompleted:'Completed',stError:'Error',stCancelled:'Cancelled',
+    noReqs:'No requests yet',
+    selectReqTitle:'Select a request',
+    selectReqHint:'Click a request on the left to inspect output, tool calls, prompt & raw JSON.',
+    cached:'cached',
+    factPrompt:'Prompt Tokens',
+    factCompletion:'Completion',
+    factTtft:'To token 1 incl. queue',
+    factDecode:'Decode',
+    tabOutput:'Output',tabTools:'Tool Calls',tabPrompt:'Formatted Prompt',tabRaw:'Raw Request',
+    copyBtn:'Copy',copiedBtn:'Copied',
+    emptyBody:'(empty)',emptyTools:'(no tool_calls)',
+    footerLocal:'Last 100 requests in RAM · 100% local on this machine',
+    endpoints:'Endpoints'
+  },
+  it:{
+    locale:'it-CH',
+    title:'Ikarus API Monitor',
+    brandSub:'Monitor API locale',
+    connecting:'Connessione…',
+    live:'Live',
+    offline:'Offline',
+    themeBtn:'Chiaro / Scuro',
+    perfPrefix:'Totale dall’avvio · soli passi dello scheduler',
+    draftsAccepted:'Bozze accettate',
+    engineStatus:'Stato motore',
+    engineStates:{ready:'PRONTO',busy:'ATTIVO',faulted:'ERRORE'},
+    slotsLabel:'Richieste / Slot',
+    uptime:'Attivo',
+    lastReqDecode:'Ultima richiesta · Decode',
+    promptToTok1:'Prompt al token 1',
+    totalsCache:'Totali e Cache',
+    reqsUnit:'Rich.',
+    cacheHit:'Cache hit',
+    genLabel:'Gen',
+    gpuCard:'Scheda',
+    noGpu:'Nessuna scheda rilevata',
+    noTelemetry:'Telemetria non disponibile',
+    sysRam:'RAM di sistema',
+    free:'Libera',
+    process:'Processo',
+    swap:'Swap',
+    cpuWorkers:'Worker CPU',
+    workerUnit:'Worker',
+    missingExpertsPct:p=>`calcolano il ${p}% degli esperti mancanti`,
+    host:'Host',
+    expertsVram:'Esperti in VRAM',
+    noMoePool:'Nessun pool MoE attivo',
+    layersOf:(l,n)=>`${l} livelli da ${n}`,
+    pool:'Pool',
+    hit:'Hit',
+    copyBytes:'Copiati',
+    allInVram:(l,n)=>`Tutti in VRAM · ${l} livelli da ${n}`,
+    kvCache:'Cache KV',
+    inRam:'in RAM',
+    onSsd:'su SSD',
+    inVram:'in VRAM',
+    pleSsd:'PLE da SSD',
+    readUnit:'letti',
+    noPle:'Nessuna PLE',
+    noPleSub:'Questo modello non ha una tabella PLE',
+    pleStats:(rows,reads,avg)=>`${rows} righe · ${reads} letture · media ${avg} ms`,
+    noReadsYet:'Nessuna lettura ancora',
+    energyToken:'Energia / Token',
+    activeEnergy:'Attiva',
+    noEnergyYet:'Nessuna energia attiva ancora misurata',
+    kvHeading:'Conversazioni nella cache KV',
+    sharedHeads:n=>`${n} prefissi condivisi in RAM`,
+    thPlace:'Posizione',thState:'Stato',thSlot:'Slot',thTokens:'Token',thData:'Dati',
+    kvRunning:'in corso',kvReady:'pronta',kvParked:'parcheggiata',
+    noTalks:'Nessuna conversazione ancora',
+    reqHeading:'Richieste',
+    searchPlaceholder:'Cerca ID / endpoint / testo…',
+    stAll:'Tutti gli stati',stGenerating:'Attiva',stCompleted:'Completata',stError:'Errore',stCancelled:'Annullata',
+    noReqs:'Nessuna richiesta ancora',
+    selectReqTitle:'Seleziona una richiesta',
+    selectReqHint:'Fai clic su una richiesta a sinistra per ispezionare output, tool-calls, prompt e JSON grezzo.',
+    cached:'in cache',
+    factPrompt:'Token prompt',
+    factCompletion:'Output',
+    factTtft:'Al token 1 incl. attesa',
+    factDecode:'Decode',
+    tabOutput:'Output',tabTools:'Tool Calls',tabPrompt:'Prompt formattato',tabRaw:'Richiesta grezza',
+    copyBtn:'Copia',copiedBtn:'Copiato',
+    emptyBody:'(vuoto)',emptyTools:'(nessun tool_calls)',
+    footerLocal:'Ultime 100 richieste in RAM · 100% locale su questa macchina',
+    endpoints:'Endpoint'
+  },
+  fr:{
+    locale:'fr-CH',
+    title:'Ikarus API Monitor',
+    brandSub:'Moniteur API local',
+    connecting:'Connexion…',
+    live:'En direct',
+    offline:'Hors ligne',
+    themeBtn:'Clair / Sombre',
+    perfPrefix:'Total depuis le démarrage · étapes pures du planificateur',
+    draftsAccepted:'Ébauches acceptées',
+    engineStatus:'État du moteur',
+    engineStates:{ready:'PRÊT',busy:'ACTIF',faulted:'ERREUR'},
+    slotsLabel:'Requêtes / Slots',
+    uptime:'Durée',
+    lastReqDecode:'Dernière requête · Decode',
+    promptToTok1:'Prompt au jeton 1',
+    totalsCache:'Totaux & Cache',
+    reqsUnit:'Req.',
+    cacheHit:'Succès cache',
+    genLabel:'Gén.',
+    gpuCard:'Carte',
+    noGpu:'Aucune carte détectée',
+    noTelemetry:'Télémétrie indisponible',
+    sysRam:'RAM système',
+    free:'Libre',
+    process:'Processus',
+    swap:'Swap',
+    cpuWorkers:'Workers CPU',
+    workerUnit:'Workers',
+    missingExpertsPct:p=>`calculent ${p}% des experts manquants`,
+    host:'Hôte',
+    expertsVram:'Experts en VRAM',
+    noMoePool:'Aucun pool MoE actif',
+    layersOf:(l,n)=>`${l} couches × ${n}`,
+    pool:'Pool',
+    hit:'Succès',
+    copyBytes:'Copiés',
+    allInVram:(l,n)=>`Tous en VRAM · ${l} couches × ${n}`,
+    kvCache:'Cache KV',
+    inRam:'en RAM',
+    onSsd:'sur SSD',
+    inVram:'en VRAM',
+    pleSsd:'PLE depuis SSD',
+    readUnit:'lus',
+    noPle:'Aucune PLE',
+    noPleSub:'Ce modèle ne possède pas de table PLE',
+    pleStats:(rows,reads,avg)=>`${rows} lignes · ${reads} lectures · moy. ${avg} ms`,
+    noReadsYet:'Aucune lecture pour le moment',
+    energyToken:'Énergie / Jeton',
+    activeEnergy:'Active',
+    noEnergyYet:'Aucune énergie active mesurée pour le moment',
+    kvHeading:'Conversations en cache KV',
+    sharedHeads:n=>`${n} préfixes partagés en RAM`,
+    thPlace:'Lieu',thState:'État',thSlot:'Slot',thTokens:'Jetons',thData:'Données',
+    kvRunning:'en cours',kvReady:'prête',kvParked:'garée',
+    noTalks:'Aucune conversation pour le moment',
+    reqHeading:'Requêtes',
+    searchPlaceholder:'Rechercher ID / endpoint / texte…',
+    stAll:'Tous les états',stGenerating:'Active',stCompleted:'Terminée',stError:'Erreur',stCancelled:'Annulée',
+    noReqs:'Aucune requête pour le moment',
+    selectReqTitle:'Sélectionner une requête',
+    selectReqHint:'Cliquez sur une requête à gauche pour inspecter la sortie, les appels d’outils, le prompt et le JSON brut.',
+    cached:'en cache',
+    factPrompt:'Jetons prompt',
+    factCompletion:'Sortie',
+    factTtft:'Au jeton 1 attente incl.',
+    factDecode:'Decode',
+    tabOutput:'Sortie',tabTools:'Appels d’outils',tabPrompt:'Prompt formaté',tabRaw:'Requête brute',
+    copyBtn:'Copier',copiedBtn:'Copié',
+    emptyBody:'(vide)',emptyTools:'(aucun tool_calls)',
+    footerLocal:'100 dernières requêtes en RAM · 100 % local sur cette machine',
+    endpoints:'Points d’accès'
+  }
+};
+
+function normLang(code){
+  const p=String(code||'').toLowerCase().split(/[-_]/)[0];
+  return I18N[p]?p:null;
+}
+function storedLang(){try{return normLang(localStorage.getItem('ikarus_lang'));}catch(_){return null;}}
+let userPickedLang=storedLang()!==null;
+let lang=storedLang()||normLang(navigator.language)||'de';
+let data=null, selId=null, curTab='output', lastUpdatedAt=null, lastErr=null;
+const $=id=>document.getElementById(id);
+const T=()=>I18N[lang]||I18N.de;
+
+function applyStaticI18n(){
+  const t=T();
+  document.documentElement.lang=lang;
+  document.title=t.title;
+  $('langSel').value=lang;
+  $('themeBtn').textContent=t.themeBtn;
+  const g=data&&data.hardware&&data.hardware.gpu;
+  $('brandSub').textContent=`${(g&&g.name)||'Arc Pro B70'} · ${t.brandSub}`;
+  document.querySelectorAll('[data-i18n]').forEach(el=>{
+    const k=el.getAttribute('data-i18n');
+    if(t[k]!=null) el.textContent=t[k];
+  });
+  document.querySelectorAll('[data-i18n-placeholder]').forEach(el=>{
+    const k=el.getAttribute('data-i18n-placeholder');
+    if(t[k]!=null) el.placeholder=t[k];
+  });
+  $('footerEp').textContent=`${t.endpoints}: /v1/chat/completions · /v1/completions · /v1/models · /props · /health · /api/monitor`;
+  if(lastErr) $('updated').textContent=`${t.offline}: ${lastErr}`;
+  else if(lastUpdatedAt) $('updated').textContent=`${t.live} · ${lastUpdatedAt.toLocaleTimeString(t.locale)}`;
+  else $('updated').textContent=t.connecting;
+}
+
+$('langSel').onchange=()=>{
+  lang=normLang($('langSel').value)||'de';
+  userPickedLang=true;
+  try{localStorage.setItem('ikarus_lang',lang);}catch(_){}
+  applyStaticI18n();
+  if(data){renderCards();renderList();}
+};
+$('themeBtn').onclick=()=>{const h=document.documentElement;h.dataset.theme=h.dataset.theme==='dark'?'light':'dark';};
+$('search').oninput=renderList;
+$('statusFilter').onchange=renderList;
+
+function esc(s){return (s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+function fmtUptime(s){const h=Math.floor(s/3600),m=Math.floor((s%3600)/60),sec=s%60;return h?`${h}h ${m}m ${sec}s`:m?`${m}m ${sec}s`:`${sec}s`;}
+function fmtTime(u){return u?new Date(u*1000).toLocaleTimeString(T().locale):'-';}
+function fmtInt(n){return Number(n).toLocaleString(T().locale);}
+function fmtGiB(b){return b==null?'–':(b/1073741824).toFixed(1)+' GiB';}
+function fmtGB(b){return b==null?'–':(b/1e9).toFixed(b<1e10?2:1)+' GB';}
+function fmtMB(b){return b<1e9?(b/1e6).toFixed(0)+' MB':fmtGB(b);}
+function reqStatusLabel(st){
+  const t=T();
+  return ({generating:t.stGenerating,completed:t.stCompleted,error:t.stError,cancelled:t.stCancelled})[st]||st;
+}
+
+function renderCards(){
+  const d=data, t=T();
+  const hw=d.hardware||{}, g=hw.gpu, r=hw.sys_ram||{}, cw=d.cpu_workers||{}, ex=d.experts||{}, en=d.energy||{};
+  $('brandSub').textContent=`${(g&&g.name)||'Arc Pro B70'} · ${t.brandSub}`;
+  $('perf').textContent=`${t.perfPrefix}   |   Prefill ${d.prefill_tps.toFixed(0)} tok/s   ·   Decode ${d.decode_tps.toFixed(1)} tok/s   ·   ${t.draftsAccepted} ${d.totals.drafts_accepted} / ${d.totals.drafts_offered}`;
+  const engLabel=t.engineStates[d.status]||d.status.toUpperCase();
+  $('cards').innerHTML=`
+    <div class="card"><div class="label"><span class="dot ${d.status}"></span>${esc(t.engineStatus)}</div><div class="value">${esc(engLabel)}</div><div class="sub">${esc(d.model)} · ${esc(d.mode)}</div></div>
+    <div class="card"><div class="label">${esc(t.slotsLabel)}</div><div class="value">${d.active_slots} / ${d.max_batch}</div><div class="sub">n_ctx: ${fmtInt(d.max_ctx)} · ${esc(t.uptime)}: ${fmtUptime(d.uptime_s)}</div></div>
+    <div class="card"><div class="label">${esc(t.lastReqDecode)}</div><div class="value">${d.last_decode_tps.toFixed(1)} tok/s</div><div class="sub">${esc(t.promptToTok1)}: ${d.last_prompt_tps.toFixed(0)} tok/s</div></div>
+    <div class="card"><div class="label">${esc(t.totalsCache)}</div><div class="value">${d.total_requests} ${esc(t.reqsUnit)}</div><div class="sub">${esc(t.cacheHit)}: ${d.cache_hit_pct.toFixed(1)}% · ${esc(t.genLabel)}: ${fmtInt(d.total_completion_tokens)} tok</div></div>
+  `;
+  // 1) Karte (VRAM, Leistung, Temperatur, Takt, Lüfter)
+  let gpuVal='–', gpuSub=t.noGpu;
+  if(g){
+    const vUsed=fmtGiB(g.vram_used_bytes), vTot=fmtGiB(g.vram_total_bytes);
+    const vPct=(g.vram_used_bytes!=null&&g.vram_total_bytes)?` (${(100*g.vram_used_bytes/g.vram_total_bytes).toFixed(0)}%)`:'';
+    gpuVal=(g.vram_used_bytes!=null&&g.vram_total_bytes!=null)?`${vUsed} / ${vTot}`:'–';
+    const parts=[];
+    if(vPct) parts.push('VRAM'+vPct);
+    if(g.power_w!=null) parts.push(`${g.power_w.toFixed(0)}${g.power_cap_w!=null?'/'+g.power_cap_w.toFixed(0):''} W`);
+    if(g.temp_gpu_c!=null) parts.push(`GPU ${g.temp_gpu_c.toFixed(0)}°C`);
+    if(g.temp_vram_c!=null) parts.push(`VRAM ${g.temp_vram_c.toFixed(0)}°C`);
+    if(g.freq_mhz!=null) parts.push(`${g.freq_mhz} MHz`);
+    if(g.fan_rpm!=null) parts.push(`${g.fan_rpm} RPM`);
+    gpuSub=parts.join(' · ')||t.noTelemetry;
+  }
+  // 2) Belegtes System-RAM + Prozess-RSS
+  const ramVal=(r.used_bytes!=null&&r.total_bytes)?`${fmtGiB(r.used_bytes)} / ${fmtGiB(r.total_bytes)}`:'–';
+  const ramParts=[];
+  if(r.available_bytes!=null) ramParts.push(`${t.free}: ${fmtGiB(r.available_bytes)}`);
+  if(r.process_rss_bytes!=null) ramParts.push(`${t.process}: ${fmtGiB(r.process_rss_bytes)}`);
+  if(r.swap_used_bytes>0) ramParts.push(`${t.swap}: ${fmtGiB(r.swap_used_bytes)}`);
+  // 3) CPU-Worker (Experten-Worker + Prozess-/Host-Threads + CPU-Last)
+  const cwVal=`${cw.experts??0} ${t.workerUnit}`;
+  const cwParts=[];
+  if(cw.experts>0&&ex.missed>0) cwParts.push(t.missingExpertsPct((100*ex.on_cpu/ex.missed).toFixed(0)));
+  if(cw.util_pct!=null) cwParts.push(`CPU ${cw.util_pct.toFixed(0)}%`);
+  if(cw.process_threads!=null) cwParts.push(`${t.process}: ${cw.process_threads} Thr`);
+  if(cw.host_threads!=null) cwParts.push(`${t.host}: ${cw.host_threads} Thr`);
+  // 4) Experten im VRAM (resident oder dynamischer Pool)
+  let exVal='–', exSub=t.noMoePool;
+  if(ex.total>0){
+    exVal=`${fmtInt(ex.loaded_all)} / ${fmtInt(ex.total_all)}`;
+    if(ex.offloaded){
+      const pParts=[t.layersOf(ex.layers,ex.total)];
+      if(ex.pool_bytes>0) pParts.push(`${t.pool}: ${fmtGiB(ex.pool_bytes)}`);
+      if(ex.hit_pct!=null) pParts.push(`${t.hit}: ${ex.hit_pct.toFixed(1)}%`);
+      if(ex.copied_bytes>0) pParts.push(`${t.copyBytes}: ${fmtGiB(ex.copied_bytes)}`);
+      exSub=pParts.join(' · ');
+    }else{
+      exSub=t.allInVram(ex.layers,ex.total);
+    }
+  }
+  // PLE: Zugriffe auf die Tabelle auf der SSD seit dem Start
+  const pl=d.ple;
+  const plVal=pl?`${fmtGiB(pl.bytes)} ${t.readUnit}`:t.noPle;
+  const plSub=!pl?t.noPleSub:pl.reads?t.pleStats(fmtInt(pl.rows),fmtInt(pl.reads),(pl.ms/pl.reads).toFixed(2)):t.noReadsYet;
+  // KV-Cache: wie viel liegt wo
+  const kv=d.kv||{conversations:[]}, at=p=>kv.conversations.filter(c=>c.place===p).length;
+  const kvVal=fmtGB(kv.vram_bytes)+' VRAM', kvSub=`${fmtGB(kv.ram_bytes)} ${t.inRam} · ${fmtGB(kv.ssd_bytes)} ${t.onSsd}`;
+  // 5) Energie in kJ pro Token (plus J/tok und aktive Gesamtenergie)
+  const kjVal=en.kj_per_token!=null?`${en.kj_per_token.toFixed(4)} kJ/tok`:'–';
+  const enParts=[];
+  if(en.j_per_token!=null) enParts.push(`${en.j_per_token.toFixed(2)} J/tok`);
+  if(en.decode_j_per_token!=null) enParts.push(`Decode: ${en.decode_j_per_token.toFixed(2)} J/tok`);
+  if(en.active_kj!=null) enParts.push(`${t.activeEnergy}: ${en.active_kj.toFixed(3)} kJ`);
+  const enSub=enParts.join(' · ')||t.noEnergyYet;
+  $('hwCards').innerHTML=`
+    <div class="card"><div class="label">${esc(t.gpuCard)}${g&&g.name?' · '+esc(g.name):''}</div><div class="value">${esc(gpuVal)}</div><div class="sub">${esc(gpuSub)}</div></div>
+    <div class="card"><div class="label">${esc(t.sysRam)}</div><div class="value">${esc(ramVal)}</div><div class="sub">${esc(ramParts.join(' · ')||'–')}</div></div>
+    <div class="card"><div class="label">${esc(t.cpuWorkers)}</div><div class="value">${esc(cwVal)}</div><div class="sub">${esc(cwParts.join(' · ')||'–')}</div></div>
+    <div class="card"><div class="label">${esc(t.expertsVram)}</div><div class="value">${esc(exVal)}</div><div class="sub">${esc(exSub)}</div></div>
+    <div class="card"><div class="label">${esc(t.kvCache)}</div><div class="value">${esc(kvVal)}</div><div class="sub">${esc(kvSub)}</div></div>
+    <div class="card"><div class="label">${esc(t.pleSsd)}</div><div class="value">${esc(plVal)}</div><div class="sub">${esc(plSub)}</div></div>
+    <div class="card"><div class="label">${esc(t.energyToken)}</div><div class="value">${esc(kjVal)}</div><div class="sub">${esc(enSub)}</div></div>
+  `;
+  // Gespräche: laufende zuerst, dann VRAM, RAM, SSD
+  const names={vram:'VRAM',ram:'RAM',ssd:'SSD'}, order=['vram','ram','ssd'];
+  const talks=[...kv.conversations].sort((a,b)=>(b.active-a.active)||(order.indexOf(a.place)-order.indexOf(b.place))||(b.tokens-a.tokens));
+  const most=Math.max(1,...talks.map(x=>x.tokens));
+  $('kvCount').textContent=`(${talks.length}: ${at('vram')} ${t.inVram}, ${at('ram')} ${t.inRam}, ${at('ssd')} ${t.onSsd}${kv.shared_heads?` · ${t.sharedHeads(kv.shared_heads)}`:''})`;
+  $('kvList').innerHTML=talks.length?`<table class="kv"><thead><tr><th>${esc(t.thPlace)}</th><th>${esc(t.thState)}</th><th>${esc(t.thSlot)}</th><th>${esc(t.thTokens)}</th><th>${esc(t.thData)}</th><th></th></tr></thead><tbody>${talks.map(x=>`
+    <tr><td><span class="tag kv-${x.place}">${names[x.place]}</span></td><td>${esc(x.active?t.kvRunning:x.place==='vram'?t.kvReady:t.kvParked)}</td><td>${x.slot==null?'–':x.slot}</td><td>${fmtInt(x.tokens)}</td><td>${fmtMB(x.bytes)}</td><td class="bar"><i class="kv-${x.place}" style="width:${(100*x.tokens/most).toFixed(1)}%"></i></td></tr>`).join('')}</tbody></table>`:`<span class="small">${esc(t.noTalks)}</span>`;
+}
+
+function renderList(){
+  if(!data) return;
+  const t=T();
+  const q=$('search').value.trim().toLowerCase(), sf=$('statusFilter').value;
+  const list=data.requests.filter(r=>{
+    if(sf!=='all'&&r.status!==sf) return false;
+    if(q && !(`${r.id} ${r.endpoint} ${r.output} ${r.tool_calls_json} ${r.raw_request}`.toLowerCase().includes(q))) return false;
+    return true;
+  });
+  $('reqCount').textContent=`(${list.length})`;
+  if(list.length&&!list.some(r=>r.id===selId)) selId=list[0].id;
+  if(!list.length){
+    $('detail').innerHTML=`<div class="empty"><strong>${esc(t.selectReqTitle)}</strong><br>${esc(t.selectReqHint)}</div>`;
+    $('reqList').innerHTML=`<div class="empty">${esc(t.noReqs)}</div>`;
+    return;
+  }
+  if(selId===null) selId=list[0].id;
+  $('reqList').innerHTML=list.map(r=>`
+    <button class="req ${r.id===selId?'sel':''}" onclick="selectReq(${r.id})">
+      <div class="row"><strong>#${r.id}</strong><span class="tag ${r.status}">${esc(reqStatusLabel(r.status))}</span></div>
+      <div class="ep"><span>${esc(r.endpoint)}</span>${r.finish_reason==='tool_calls'?'<span class="tag tools">tool_calls</span>':''}</div>
+      <div class="row small"><span>in ${r.prompt_tokens} (${r.cached_tokens} ${esc(t.cached)}) · out ${r.completion_tokens}</span><span>${r.decode_tps>0?r.decode_tps.toFixed(1)+' tok/s':fmtTime(r.started_unix)}</span></div>
+    </button>
+  `).join('');
+  renderDetail();
+}
+
+window.selectReq=id=>{selId=id;renderList();};
+window.setTab=tab=>{curTab=tab;renderDetail();};
+window.copyTab=()=>{
+  const p=$('tabPre'), b=$('copyBtn');
+  if(p){
+    navigator.clipboard.writeText(p.textContent);
+    if(b){b.textContent=T().copiedBtn;setTimeout(()=>{if($('copyBtn'))$('copyBtn').textContent=T().copyBtn;},1200);}
+  }
+};
+
+function renderDetail(){
+  if(!data||selId===null) return;
+  const t=T();
+  const r=data.requests.find(x=>x.id===selId);
+  if(!r) return;
+  let body='';
+  if(curTab==='output') body=r.output||t.emptyBody;
+  else if(curTab==='tools') body=r.tool_calls_json?prettyJson(r.tool_calls_json):t.emptyTools;
+  else if(curTab==='prompt') body=r.formatted_prompt||t.emptyBody;
+  else body=prettyJson(r.raw_request)||t.emptyBody;
+  $('detail').innerHTML=`
+    <div class="row"><strong style="font-family:var(--mono)">#${r.id} · ${esc(r.endpoint)}</strong><span class="tag ${r.status}">${esc(reqStatusLabel(r.status))}${r.finish_reason?' · '+esc(r.finish_reason):''}</span></div>
+    <div class="small">${fmtTime(r.started_unix)} · ${esc(r.model)}</div>
+    <div class="facts">
+      <div class="fact"><span>${esc(t.factPrompt)}</span><b>${r.prompt_tokens} (${r.cached_tokens} ${esc(t.cached)})</b></div>
+      <div class="fact"><span>${esc(t.factCompletion)}</span><b>${r.completion_tokens} tok</b></div>
+      <div class="fact"><span>${esc(t.factTtft)}</span><b>${r.prompt_ms.toFixed(1)} ms (${r.prompt_tps.toFixed(0)} tok/s)</b></div>
+      <div class="fact"><span>${esc(t.factDecode)}</span><b>${r.decode_tps.toFixed(1)} tok/s (${r.predicted_ms.toFixed(0)} ms)</b></div>
+    </div>
+    ${r.error?`<div style="color:var(--err);margin-bottom:10px;font-family:var(--mono)">${esc(r.error)}</div>`:''}
+    <div class="tabs">
+      <button class="${curTab==='output'?'on':''}" onclick="setTab('output')">${esc(t.tabOutput)}</button>
+      <button class="${curTab==='tools'?'on':''}" onclick="setTab('tools')">${esc(t.tabTools)}${r.tool_calls_json?' ●':''}</button>
+      <button class="${curTab==='prompt'?'on':''}" onclick="setTab('prompt')">${esc(t.tabPrompt)}</button>
+      <button class="${curTab==='raw'?'on':''}" onclick="setTab('raw')">${esc(t.tabRaw)}</button>
+      <button id="copyBtn" class="right" onclick="copyTab()">${esc(t.copyBtn)}</button>
+    </div>
+    <pre id="tabPre">${esc(body)}</pre>
+  `;
+}
+
+function prettyJson(s){try{return JSON.stringify(JSON.parse(s),null,2);}catch(_){return s;}}
+
+async function poll(){
+  try{
+    const res=await fetch('/api/monitor',{cache:'no-store'});
+    if(!res.ok) throw new Error('HTTP '+res.status);
+    data=await res.json();
+    // Server-Standardsprache übernehmen, solange im Browser keine eigene Auswahl gespeichert wurde.
+    if(!userPickedLang && data.default_lang){
+      const srv=normLang(data.default_lang);
+      if(srv && srv!==lang){lang=srv;applyStaticI18n();}
+    }
+    lastErr=null;
+    lastUpdatedAt=new Date();
+    renderCards();
+    renderList();
+    $('updated').textContent=`${T().live} · ${lastUpdatedAt.toLocaleTimeString(T().locale)}`;
+  }catch(e){
+    lastErr=e.message;
+    $('updated').textContent=`${T().offline}: ${e.message}`;
+  }
+}
+applyStaticI18n();
+poll();
+setInterval(poll,1000);
+</script>
+</body></html>

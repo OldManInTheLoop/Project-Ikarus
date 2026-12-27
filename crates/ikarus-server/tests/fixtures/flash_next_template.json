@@ -1,0 +1,1058 @@
+[
+ {
+  "effort": "off",
+  "messages": [
+   {
+    "role": "user",
+    "content": "Hallo"
+   }
+  ],
+  "tools": [],
+  "text": "<|im_start|>user\nHallo<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
+ },
+ {
+  "effort": "low",
+  "messages": [
+   {
+    "role": "user",
+    "content": "Hallo"
+   }
+  ],
+  "tools": [],
+  "text": "<|im_start|>system\nReasoning effort is set to low. Keep your thinking brief and focused, moving directly to the conclusion without unnecessary elaboration.<|im_end|>\n<|im_start|>user\nHallo<|im_end|>\n<|im_start|>assistant\n<think>\n"
+ },
+ {
+  "effort": "medium",
+  "messages": [
+   {
+    "role": "user",
+    "content": "Hallo"
+   }
+  ],
+  "tools": [],
+  "text": "<|im_start|>user\nHallo<|im_end|>\n<|im_start|>assistant\n<think>\n"
+ },
+ {
+  "effort": "high",
+  "messages": [
+   {
+    "role": "user",
+    "content": "Hallo"
+   }
+  ],
+  "tools": [],
+  "text": "<|im_start|>system\nReasoning effort is set to xhigh. Please think carefully through the task, validate key assumptions, consider plausible alternatives, and prioritize correctness, consistency, and clarity in the final answer.<|im_end|>\n<|im_start|>user\nHallo<|im_end|>\n<|im_start|>assistant\n<think>\n"
+ },
+ {
+  "effort": "off",
+  "messages": [
+   {
+    "role": "system",
+    "content": " Sei kurz. "
+   },
+   {
+    "role": "user",
+    "content": "Hallo"
+   }
+  ],
+  "tools": [],
+  "text": "<|im_start|>system\nSei kurz.<|im_end|>\n<|im_start|>user\nHallo<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
+ },
+ {
+  "effort": "low",
+  "messages": [
+   {
+    "role": "system",
+    "content": " Sei kurz. "
+   },
+   {
+    "role": "user",
+    "content": "Hallo"
+   }
+  ],
+  "tools": [],
+  "text": "<|im_start|>system\nReasoning effort is set to low. Keep your thinking brief and focused, moving directly to the conclusion without unnecessary elaboration.\n\nSei kurz.<|im_end|>\n<|im_start|>user\nHallo<|im_end|>\n<|im_start|>assistant\n<think>\n"
+ },
+ {
+  "effort": "medium",
+  "messages": [
+   {
+    "role": "system",
+    "content": " Sei kurz. "
+   },
+   {
+    "role": "user",
+    "content": "Hallo"
+   }
+  ],
+  "tools": [],
+  "text": "<|im_start|>system\nSei kurz.<|im_end|>\n<|im_start|>user\nHallo<|im_end|>\n<|im_start|>assistant\n<think>\n"
+ },
+ {
+  "effort": "high",
+  "messages": [
+   {
+    "role": "system",
+    "content": " Sei kurz. "
+   },
+   {
+    "role": "user",
+    "content": "Hallo"
+   }
+  ],
+  "tools": [],
+  "text": "<|im_start|>system\nReasoning effort is set to xhigh. Please think carefully through the task, validate key assumptions, consider plausible alternatives, and prioritize correctness, consistency, and clarity in the final answer.\n\nSei kurz.<|im_end|>\n<|im_start|>user\nHallo<|im_end|>\n<|im_start|>assistant\n<think>\n"
+ },
+ {
+  "effort": "off",
+  "messages": [
+   {
+    "role": "system",
+    "content": "A"
+   },
+   {
+    "role": "developer",
+    "content": "B"
+   },
+   {
+    "role": "user",
+    "content": "Hallo"
+   }
+  ],
+  "tools": [
+   {
+    "type": "function",
+    "function": {
+     "name": "wetter",
+     "description": "Wetter für <Ort>",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "ort": {
+        "type": "string"
+       },
+       "tage": {
+        "type": "integer"
+       }
+      }
+     }
+    }
+   }
+  ],
+  "text": "<|im_start|>system\n# Tools\n\nYou have access to the following functions:\n\n<tools>\n{\"type\": \"function\", \"function\": {\"name\": \"wetter\", \"description\": \"Wetter für <Ort>\", \"parameters\": {\"type\": \"object\", \"properties\": {\"ort\": {\"type\": \"string\"}, \"tage\": {\"type\": \"integer\"}}}}}\n</tools>\n\nIf you choose to call a function ONLY reply in the following format with NO suffix:\n\n<tool_call>\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n<parameter=example_parameter_2>\nThis is the value for the second parameter\nthat can span\nmultiple lines\n</parameter>\n</function>\n</tool_call>\n\n<IMPORTANT>\nReminder:\n- Function calls MUST follow the specified format: an inner <function=...></function> block must be nested within <tool_call></tool_call> XML tags\n- Required parameters MUST be specified\n- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT>\n\nA\nB<|im_end|>\n<|im_start|>user\nHallo<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
+ },
+ {
+  "effort": "low",
+  "messages": [
+   {
+    "role": "system",
+    "content": "A"
+   },
+   {
+    "role": "developer",
+    "content": "B"
+   },
+   {
+    "role": "user",
+    "content": "Hallo"
+   }
+  ],
+  "tools": [
+   {
+    "type": "function",
+    "function": {
+     "name": "wetter",
+     "description": "Wetter für <Ort>",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "ort": {
+        "type": "string"
+       },
+       "tage": {
+        "type": "integer"
+       }
+      }
+     }
+    }
+   }
+  ],
+  "text": "<|im_start|>system\nReasoning effort is set to low. Keep your thinking brief and focused, moving directly to the conclusion without unnecessary elaboration.\n\n# Tools\n\nYou have access to the following functions:\n\n<tools>\n{\"type\": \"function\", \"function\": {\"name\": \"wetter\", \"description\": \"Wetter für <Ort>\", \"parameters\": {\"type\": \"object\", \"properties\": {\"ort\": {\"type\": \"string\"}, \"tage\": {\"type\": \"integer\"}}}}}\n</tools>\n\nIf you choose to call a function ONLY reply in the following format with NO suffix:\n\n<tool_call>\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n<parameter=example_parameter_2>\nThis is the value for the second parameter\nthat can span\nmultiple lines\n</parameter>\n</function>\n</tool_call>\n\n<IMPORTANT>\nReminder:\n- Function calls MUST follow the specified format: an inner <function=...></function> block must be nested within <tool_call></tool_call> XML tags\n- Required parameters MUST be specified\n- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT>\n\nA\nB<|im_end|>\n<|im_start|>user\nHallo<|im_end|>\n<|im_start|>assistant\n<think>\n"
+ },
+ {
+  "effort": "medium",
+  "messages": [
+   {
+    "role": "system",
+    "content": "A"
+   },
+   {
+    "role": "developer",
+    "content": "B"
+   },
+   {
+    "role": "user",
+    "content": "Hallo"
+   }
+  ],
+  "tools": [
+   {
+    "type": "function",
+    "function": {
+     "name": "wetter",
+     "description": "Wetter für <Ort>",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "ort": {
+        "type": "string"
+       },
+       "tage": {
+        "type": "integer"
+       }
+      }
+     }
+    }
+   }
+  ],
+  "text": "<|im_start|>system\n# Tools\n\nYou have access to the following functions:\n\n<tools>\n{\"type\": \"function\", \"function\": {\"name\": \"wetter\", \"description\": \"Wetter für <Ort>\", \"parameters\": {\"type\": \"object\", \"properties\": {\"ort\": {\"type\": \"string\"}, \"tage\": {\"type\": \"integer\"}}}}}\n</tools>\n\nIf you choose to call a function ONLY reply in the following format with NO suffix:\n\n<tool_call>\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n<parameter=example_parameter_2>\nThis is the value for the second parameter\nthat can span\nmultiple lines\n</parameter>\n</function>\n</tool_call>\n\n<IMPORTANT>\nReminder:\n- Function calls MUST follow the specified format: an inner <function=...></function> block must be nested within <tool_call></tool_call> XML tags\n- Required parameters MUST be specified\n- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT>\n\nA\nB<|im_end|>\n<|im_start|>user\nHallo<|im_end|>\n<|im_start|>assistant\n<think>\n"
+ },
+ {
+  "effort": "high",
+  "messages": [
+   {
+    "role": "system",
+    "content": "A"
+   },
+   {
+    "role": "developer",
+    "content": "B"
+   },
+   {
+    "role": "user",
+    "content": "Hallo"
+   }
+  ],
+  "tools": [
+   {
+    "type": "function",
+    "function": {
+     "name": "wetter",
+     "description": "Wetter für <Ort>",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "ort": {
+        "type": "string"
+       },
+       "tage": {
+        "type": "integer"
+       }
+      }
+     }
+    }
+   }
+  ],
+  "text": "<|im_start|>system\nReasoning effort is set to xhigh. Please think carefully through the task, validate key assumptions, consider plausible alternatives, and prioritize correctness, consistency, and clarity in the final answer.\n\n# Tools\n\nYou have access to the following functions:\n\n<tools>\n{\"type\": \"function\", \"function\": {\"name\": \"wetter\", \"description\": \"Wetter für <Ort>\", \"parameters\": {\"type\": \"object\", \"properties\": {\"ort\": {\"type\": \"string\"}, \"tage\": {\"type\": \"integer\"}}}}}\n</tools>\n\nIf you choose to call a function ONLY reply in the following format with NO suffix:\n\n<tool_call>\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n<parameter=example_parameter_2>\nThis is the value for the second parameter\nthat can span\nmultiple lines\n</parameter>\n</function>\n</tool_call>\n\n<IMPORTANT>\nReminder:\n- Function calls MUST follow the specified format: an inner <function=...></function> block must be nested within <tool_call></tool_call> XML tags\n- Required parameters MUST be specified\n- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT>\n\nA\nB<|im_end|>\n<|im_start|>user\nHallo<|im_end|>\n<|im_start|>assistant\n<think>\n"
+ },
+ {
+  "effort": "off",
+  "messages": [
+   {
+    "role": "user",
+    "content": "  Wetter?  "
+   },
+   {
+    "role": "assistant",
+    "content": "Ich sehe nach.",
+    "reasoning_content": " Zwei Orte. ",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "wetter",
+       "arguments": {
+        "ort": "Köln",
+        "tage": 2
+       }
+      }
+     },
+     {
+      "function": {
+       "name": "wetter",
+       "arguments": {
+        "ort": "Bonn"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "tool",
+    "content": "12 °C\n"
+   },
+   {
+    "role": "tool",
+    "content": "{\"t\": 9}"
+   },
+   {
+    "role": "assistant",
+    "content": "Köln 12, Bonn 9."
+   },
+   {
+    "role": "user",
+    "content": "Danke"
+   }
+  ],
+  "tools": [
+   {
+    "type": "function",
+    "function": {
+     "name": "wetter",
+     "description": "Wetter für <Ort>",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "ort": {
+        "type": "string"
+       },
+       "tage": {
+        "type": "integer"
+       }
+      }
+     }
+    }
+   }
+  ],
+  "text": "<|im_start|>system\n# Tools\n\nYou have access to the following functions:\n\n<tools>\n{\"type\": \"function\", \"function\": {\"name\": \"wetter\", \"description\": \"Wetter für <Ort>\", \"parameters\": {\"type\": \"object\", \"properties\": {\"ort\": {\"type\": \"string\"}, \"tage\": {\"type\": \"integer\"}}}}}\n</tools>\n\nIf you choose to call a function ONLY reply in the following format with NO suffix:\n\n<tool_call>\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n<parameter=example_parameter_2>\nThis is the value for the second parameter\nthat can span\nmultiple lines\n</parameter>\n</function>\n</tool_call>\n\n<IMPORTANT>\nReminder:\n- Function calls MUST follow the specified format: an inner <function=...></function> block must be nested within <tool_call></tool_call> XML tags\n- Required parameters MUST be specified\n- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nWetter?<|im_end|>\n<|im_start|>assistant\n<think>\nZwei Orte.\n</think>\n\nIch sehe nach.\n\n<tool_call>\n<function=wetter>\n<parameter=ort>\nKöln\n</parameter>\n<parameter=tage>\n2\n</parameter>\n</function>\n</tool_call>\n<tool_call>\n<function=wetter>\n<parameter=ort>\nBonn\n</parameter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\n12 °C\n</tool_response>\n<tool_response>\n{\"t\": 9}\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\nKöln 12, Bonn 9.<|im_end|>\n<|im_start|>user\nDanke<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
+ },
+ {
+  "effort": "low",
+  "messages": [
+   {
+    "role": "user",
+    "content": "  Wetter?  "
+   },
+   {
+    "role": "assistant",
+    "content": "Ich sehe nach.",
+    "reasoning_content": " Zwei Orte. ",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "wetter",
+       "arguments": {
+        "ort": "Köln",
+        "tage": 2
+       }
+      }
+     },
+     {
+      "function": {
+       "name": "wetter",
+       "arguments": {
+        "ort": "Bonn"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "tool",
+    "content": "12 °C\n"
+   },
+   {
+    "role": "tool",
+    "content": "{\"t\": 9}"
+   },
+   {
+    "role": "assistant",
+    "content": "Köln 12, Bonn 9."
+   },
+   {
+    "role": "user",
+    "content": "Danke"
+   }
+  ],
+  "tools": [
+   {
+    "type": "function",
+    "function": {
+     "name": "wetter",
+     "description": "Wetter für <Ort>",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "ort": {
+        "type": "string"
+       },
+       "tage": {
+        "type": "integer"
+       }
+      }
+     }
+    }
+   }
+  ],
+  "text": "<|im_start|>system\nReasoning effort is set to low. Keep your thinking brief and focused, moving directly to the conclusion without unnecessary elaboration.\n\n# Tools\n\nYou have access to the following functions:\n\n<tools>\n{\"type\": \"function\", \"function\": {\"name\": \"wetter\", \"description\": \"Wetter für <Ort>\", \"parameters\": {\"type\": \"object\", \"properties\": {\"ort\": {\"type\": \"string\"}, \"tage\": {\"type\": \"integer\"}}}}}\n</tools>\n\nIf you choose to call a function ONLY reply in the following format with NO suffix:\n\n<tool_call>\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n<parameter=example_parameter_2>\nThis is the value for the second parameter\nthat can span\nmultiple lines\n</parameter>\n</function>\n</tool_call>\n\n<IMPORTANT>\nReminder:\n- Function calls MUST follow the specified format: an inner <function=...></function> block must be nested within <tool_call></tool_call> XML tags\n- Required parameters MUST be specified\n- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nWetter?<|im_end|>\n<|im_start|>assistant\n<think>\nZwei Orte.\n</think>\n\nIch sehe nach.\n\n<tool_call>\n<function=wetter>\n<parameter=ort>\nKöln\n</parameter>\n<parameter=tage>\n2\n</parameter>\n</function>\n</tool_call>\n<tool_call>\n<function=wetter>\n<parameter=ort>\nBonn\n</parameter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\n12 °C\n</tool_response>\n<tool_response>\n{\"t\": 9}\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\nKöln 12, Bonn 9.<|im_end|>\n<|im_start|>user\nDanke<|im_end|>\n<|im_start|>assistant\n<think>\n"
+ },
+ {
+  "effort": "medium",
+  "messages": [
+   {
+    "role": "user",
+    "content": "  Wetter?  "
+   },
+   {
+    "role": "assistant",
+    "content": "Ich sehe nach.",
+    "reasoning_content": " Zwei Orte. ",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "wetter",
+       "arguments": {
+        "ort": "Köln",
+        "tage": 2
+       }
+      }
+     },
+     {
+      "function": {
+       "name": "wetter",
+       "arguments": {
+        "ort": "Bonn"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "tool",
+    "content": "12 °C\n"
+   },
+   {
+    "role": "tool",
+    "content": "{\"t\": 9}"
+   },
+   {
+    "role": "assistant",
+    "content": "Köln 12, Bonn 9."
+   },
+   {
+    "role": "user",
+    "content": "Danke"
+   }
+  ],
+  "tools": [
+   {
+    "type": "function",
+    "function": {
+     "name": "wetter",
+     "description": "Wetter für <Ort>",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "ort": {
+        "type": "string"
+       },
+       "tage": {
+        "type": "integer"
+       }
+      }
+     }
+    }
+   }
+  ],
+  "text": "<|im_start|>system\n# Tools\n\nYou have access to the following functions:\n\n<tools>\n{\"type\": \"function\", \"function\": {\"name\": \"wetter\", \"description\": \"Wetter für <Ort>\", \"parameters\": {\"type\": \"object\", \"properties\": {\"ort\": {\"type\": \"string\"}, \"tage\": {\"type\": \"integer\"}}}}}\n</tools>\n\nIf you choose to call a function ONLY reply in the following format with NO suffix:\n\n<tool_call>\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n<parameter=example_parameter_2>\nThis is the value for the second parameter\nthat can span\nmultiple lines\n</parameter>\n</function>\n</tool_call>\n\n<IMPORTANT>\nReminder:\n- Function calls MUST follow the specified format: an inner <function=...></function> block must be nested within <tool_call></tool_call> XML tags\n- Required parameters MUST be specified\n- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nWetter?<|im_end|>\n<|im_start|>assistant\n<think>\nZwei Orte.\n</think>\n\nIch sehe nach.\n\n<tool_call>\n<function=wetter>\n<parameter=ort>\nKöln\n</parameter>\n<parameter=tage>\n2\n</parameter>\n</function>\n</tool_call>\n<tool_call>\n<function=wetter>\n<parameter=ort>\nBonn\n</parameter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\n12 °C\n</tool_response>\n<tool_response>\n{\"t\": 9}\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\nKöln 12, Bonn 9.<|im_end|>\n<|im_start|>user\nDanke<|im_end|>\n<|im_start|>assistant\n<think>\n"
+ },
+ {
+  "effort": "high",
+  "messages": [
+   {
+    "role": "user",
+    "content": "  Wetter?  "
+   },
+   {
+    "role": "assistant",
+    "content": "Ich sehe nach.",
+    "reasoning_content": " Zwei Orte. ",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "wetter",
+       "arguments": {
+        "ort": "Köln",
+        "tage": 2
+       }
+      }
+     },
+     {
+      "function": {
+       "name": "wetter",
+       "arguments": {
+        "ort": "Bonn"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "tool",
+    "content": "12 °C\n"
+   },
+   {
+    "role": "tool",
+    "content": "{\"t\": 9}"
+   },
+   {
+    "role": "assistant",
+    "content": "Köln 12, Bonn 9."
+   },
+   {
+    "role": "user",
+    "content": "Danke"
+   }
+  ],
+  "tools": [
+   {
+    "type": "function",
+    "function": {
+     "name": "wetter",
+     "description": "Wetter für <Ort>",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "ort": {
+        "type": "string"
+       },
+       "tage": {
+        "type": "integer"
+       }
+      }
+     }
+    }
+   }
+  ],
+  "text": "<|im_start|>system\nReasoning effort is set to xhigh. Please think carefully through the task, validate key assumptions, consider plausible alternatives, and prioritize correctness, consistency, and clarity in the final answer.\n\n# Tools\n\nYou have access to the following functions:\n\n<tools>\n{\"type\": \"function\", \"function\": {\"name\": \"wetter\", \"description\": \"Wetter für <Ort>\", \"parameters\": {\"type\": \"object\", \"properties\": {\"ort\": {\"type\": \"string\"}, \"tage\": {\"type\": \"integer\"}}}}}\n</tools>\n\nIf you choose to call a function ONLY reply in the following format with NO suffix:\n\n<tool_call>\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n<parameter=example_parameter_2>\nThis is the value for the second parameter\nthat can span\nmultiple lines\n</parameter>\n</function>\n</tool_call>\n\n<IMPORTANT>\nReminder:\n- Function calls MUST follow the specified format: an inner <function=...></function> block must be nested within <tool_call></tool_call> XML tags\n- Required parameters MUST be specified\n- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nWetter?<|im_end|>\n<|im_start|>assistant\n<think>\nZwei Orte.\n</think>\n\nIch sehe nach.\n\n<tool_call>\n<function=wetter>\n<parameter=ort>\nKöln\n</parameter>\n<parameter=tage>\n2\n</parameter>\n</function>\n</tool_call>\n<tool_call>\n<function=wetter>\n<parameter=ort>\nBonn\n</parameter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\n12 °C\n</tool_response>\n<tool_response>\n{\"t\": 9}\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\nKöln 12, Bonn 9.<|im_end|>\n<|im_start|>user\nDanke<|im_end|>\n<|im_start|>assistant\n<think>\n"
+ },
+ {
+  "effort": "off",
+  "messages": [
+   {
+    "role": "system",
+    "content": "S"
+   },
+   {
+    "role": "user",
+    "content": "  Wetter?  "
+   },
+   {
+    "role": "assistant",
+    "content": "Ich sehe nach.",
+    "reasoning_content": " Zwei Orte. ",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "wetter",
+       "arguments": {
+        "ort": "Köln",
+        "tage": 2
+       }
+      }
+     },
+     {
+      "function": {
+       "name": "wetter",
+       "arguments": {
+        "ort": "Bonn"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "tool",
+    "content": "12 °C\n"
+   },
+   {
+    "role": "tool",
+    "content": "{\"t\": 9}"
+   }
+  ],
+  "tools": [
+   {
+    "type": "function",
+    "function": {
+     "name": "wetter",
+     "description": "Wetter für <Ort>",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "ort": {
+        "type": "string"
+       },
+       "tage": {
+        "type": "integer"
+       }
+      }
+     }
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "wetter",
+     "description": "Wetter für <Ort>",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "ort": {
+        "type": "string"
+       },
+       "tage": {
+        "type": "integer"
+       }
+      }
+     }
+    }
+   }
+  ],
+  "text": "<|im_start|>system\n# Tools\n\nYou have access to the following functions:\n\n<tools>\n{\"type\": \"function\", \"function\": {\"name\": \"wetter\", \"description\": \"Wetter für <Ort>\", \"parameters\": {\"type\": \"object\", \"properties\": {\"ort\": {\"type\": \"string\"}, \"tage\": {\"type\": \"integer\"}}}}}\n{\"type\": \"function\", \"function\": {\"name\": \"wetter\", \"description\": \"Wetter für <Ort>\", \"parameters\": {\"type\": \"object\", \"properties\": {\"ort\": {\"type\": \"string\"}, \"tage\": {\"type\": \"integer\"}}}}}\n</tools>\n\nIf you choose to call a function ONLY reply in the following format with NO suffix:\n\n<tool_call>\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n<parameter=example_parameter_2>\nThis is the value for the second parameter\nthat can span\nmultiple lines\n</parameter>\n</function>\n</tool_call>\n\n<IMPORTANT>\nReminder:\n- Function calls MUST follow the specified format: an inner <function=...></function> block must be nested within <tool_call></tool_call> XML tags\n- Required parameters MUST be specified\n- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT>\n\nS<|im_end|>\n<|im_start|>user\nWetter?<|im_end|>\n<|im_start|>assistant\n<think>\nZwei Orte.\n</think>\n\nIch sehe nach.\n\n<tool_call>\n<function=wetter>\n<parameter=ort>\nKöln\n</parameter>\n<parameter=tage>\n2\n</parameter>\n</function>\n</tool_call>\n<tool_call>\n<function=wetter>\n<parameter=ort>\nBonn\n</parameter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\n12 °C\n</tool_response>\n<tool_response>\n{\"t\": 9}\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
+ },
+ {
+  "effort": "low",
+  "messages": [
+   {
+    "role": "system",
+    "content": "S"
+   },
+   {
+    "role": "user",
+    "content": "  Wetter?  "
+   },
+   {
+    "role": "assistant",
+    "content": "Ich sehe nach.",
+    "reasoning_content": " Zwei Orte. ",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "wetter",
+       "arguments": {
+        "ort": "Köln",
+        "tage": 2
+       }
+      }
+     },
+     {
+      "function": {
+       "name": "wetter",
+       "arguments": {
+        "ort": "Bonn"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "tool",
+    "content": "12 °C\n"
+   },
+   {
+    "role": "tool",
+    "content": "{\"t\": 9}"
+   }
+  ],
+  "tools": [
+   {
+    "type": "function",
+    "function": {
+     "name": "wetter",
+     "description": "Wetter für <Ort>",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "ort": {
+        "type": "string"
+       },
+       "tage": {
+        "type": "integer"
+       }
+      }
+     }
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "wetter",
+     "description": "Wetter für <Ort>",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "ort": {
+        "type": "string"
+       },
+       "tage": {
+        "type": "integer"
+       }
+      }
+     }
+    }
+   }
+  ],
+  "text": "<|im_start|>system\nReasoning effort is set to low. Keep your thinking brief and focused, moving directly to the conclusion without unnecessary elaboration.\n\n# Tools\n\nYou have access to the following functions:\n\n<tools>\n{\"type\": \"function\", \"function\": {\"name\": \"wetter\", \"description\": \"Wetter für <Ort>\", \"parameters\": {\"type\": \"object\", \"properties\": {\"ort\": {\"type\": \"string\"}, \"tage\": {\"type\": \"integer\"}}}}}\n{\"type\": \"function\", \"function\": {\"name\": \"wetter\", \"description\": \"Wetter für <Ort>\", \"parameters\": {\"type\": \"object\", \"properties\": {\"ort\": {\"type\": \"string\"}, \"tage\": {\"type\": \"integer\"}}}}}\n</tools>\n\nIf you choose to call a function ONLY reply in the following format with NO suffix:\n\n<tool_call>\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n<parameter=example_parameter_2>\nThis is the value for the second parameter\nthat can span\nmultiple lines\n</parameter>\n</function>\n</tool_call>\n\n<IMPORTANT>\nReminder:\n- Function calls MUST follow the specified format: an inner <function=...></function> block must be nested within <tool_call></tool_call> XML tags\n- Required parameters MUST be specified\n- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT>\n\nS<|im_end|>\n<|im_start|>user\nWetter?<|im_end|>\n<|im_start|>assistant\n<think>\nZwei Orte.\n</think>\n\nIch sehe nach.\n\n<tool_call>\n<function=wetter>\n<parameter=ort>\nKöln\n</parameter>\n<parameter=tage>\n2\n</parameter>\n</function>\n</tool_call>\n<tool_call>\n<function=wetter>\n<parameter=ort>\nBonn\n</parameter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\n12 °C\n</tool_response>\n<tool_response>\n{\"t\": 9}\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n"
+ },
+ {
+  "effort": "medium",
+  "messages": [
+   {
+    "role": "system",
+    "content": "S"
+   },
+   {
+    "role": "user",
+    "content": "  Wetter?  "
+   },
+   {
+    "role": "assistant",
+    "content": "Ich sehe nach.",
+    "reasoning_content": " Zwei Orte. ",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "wetter",
+       "arguments": {
+        "ort": "Köln",
+        "tage": 2
+       }
+      }
+     },
+     {
+      "function": {
+       "name": "wetter",
+       "arguments": {
+        "ort": "Bonn"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "tool",
+    "content": "12 °C\n"
+   },
+   {
+    "role": "tool",
+    "content": "{\"t\": 9}"
+   }
+  ],
+  "tools": [
+   {
+    "type": "function",
+    "function": {
+     "name": "wetter",
+     "description": "Wetter für <Ort>",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "ort": {
+        "type": "string"
+       },
+       "tage": {
+        "type": "integer"
+       }
+      }
+     }
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "wetter",
+     "description": "Wetter für <Ort>",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "ort": {
+        "type": "string"
+       },
+       "tage": {
+        "type": "integer"
+       }
+      }
+     }
+    }
+   }
+  ],
+  "text": "<|im_start|>system\n# Tools\n\nYou have access to the following functions:\n\n<tools>\n{\"type\": \"function\", \"function\": {\"name\": \"wetter\", \"description\": \"Wetter für <Ort>\", \"parameters\": {\"type\": \"object\", \"properties\": {\"ort\": {\"type\": \"string\"}, \"tage\": {\"type\": \"integer\"}}}}}\n{\"type\": \"function\", \"function\": {\"name\": \"wetter\", \"description\": \"Wetter für <Ort>\", \"parameters\": {\"type\": \"object\", \"properties\": {\"ort\": {\"type\": \"string\"}, \"tage\": {\"type\": \"integer\"}}}}}\n</tools>\n\nIf you choose to call a function ONLY reply in the following format with NO suffix:\n\n<tool_call>\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n<parameter=example_parameter_2>\nThis is the value for the second parameter\nthat can span\nmultiple lines\n</parameter>\n</function>\n</tool_call>\n\n<IMPORTANT>\nReminder:\n- Function calls MUST follow the specified format: an inner <function=...></function> block must be nested within <tool_call></tool_call> XML tags\n- Required parameters MUST be specified\n- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT>\n\nS<|im_end|>\n<|im_start|>user\nWetter?<|im_end|>\n<|im_start|>assistant\n<think>\nZwei Orte.\n</think>\n\nIch sehe nach.\n\n<tool_call>\n<function=wetter>\n<parameter=ort>\nKöln\n</parameter>\n<parameter=tage>\n2\n</parameter>\n</function>\n</tool_call>\n<tool_call>\n<function=wetter>\n<parameter=ort>\nBonn\n</parameter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\n12 °C\n</tool_response>\n<tool_response>\n{\"t\": 9}\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n"
+ },
+ {
+  "effort": "high",
+  "messages": [
+   {
+    "role": "system",
+    "content": "S"
+   },
+   {
+    "role": "user",
+    "content": "  Wetter?  "
+   },
+   {
+    "role": "assistant",
+    "content": "Ich sehe nach.",
+    "reasoning_content": " Zwei Orte. ",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "wetter",
+       "arguments": {
+        "ort": "Köln",
+        "tage": 2
+       }
+      }
+     },
+     {
+      "function": {
+       "name": "wetter",
+       "arguments": {
+        "ort": "Bonn"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "tool",
+    "content": "12 °C\n"
+   },
+   {
+    "role": "tool",
+    "content": "{\"t\": 9}"
+   }
+  ],
+  "tools": [
+   {
+    "type": "function",
+    "function": {
+     "name": "wetter",
+     "description": "Wetter für <Ort>",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "ort": {
+        "type": "string"
+       },
+       "tage": {
+        "type": "integer"
+       }
+      }
+     }
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "wetter",
+     "description": "Wetter für <Ort>",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "ort": {
+        "type": "string"
+       },
+       "tage": {
+        "type": "integer"
+       }
+      }
+     }
+    }
+   }
+  ],
+  "text": "<|im_start|>system\nReasoning effort is set to xhigh. Please think carefully through the task, validate key assumptions, consider plausible alternatives, and prioritize correctness, consistency, and clarity in the final answer.\n\n# Tools\n\nYou have access to the following functions:\n\n<tools>\n{\"type\": \"function\", \"function\": {\"name\": \"wetter\", \"description\": \"Wetter für <Ort>\", \"parameters\": {\"type\": \"object\", \"properties\": {\"ort\": {\"type\": \"string\"}, \"tage\": {\"type\": \"integer\"}}}}}\n{\"type\": \"function\", \"function\": {\"name\": \"wetter\", \"description\": \"Wetter für <Ort>\", \"parameters\": {\"type\": \"object\", \"properties\": {\"ort\": {\"type\": \"string\"}, \"tage\": {\"type\": \"integer\"}}}}}\n</tools>\n\nIf you choose to call a function ONLY reply in the following format with NO suffix:\n\n<tool_call>\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n<parameter=example_parameter_2>\nThis is the value for the second parameter\nthat can span\nmultiple lines\n</parameter>\n</function>\n</tool_call>\n\n<IMPORTANT>\nReminder:\n- Function calls MUST follow the specified format: an inner <function=...></function> block must be nested within <tool_call></tool_call> XML tags\n- Required parameters MUST be specified\n- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT>\n\nS<|im_end|>\n<|im_start|>user\nWetter?<|im_end|>\n<|im_start|>assistant\n<think>\nZwei Orte.\n</think>\n\nIch sehe nach.\n\n<tool_call>\n<function=wetter>\n<parameter=ort>\nKöln\n</parameter>\n<parameter=tage>\n2\n</parameter>\n</function>\n</tool_call>\n<tool_call>\n<function=wetter>\n<parameter=ort>\nBonn\n</parameter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\n12 °C\n</tool_response>\n<tool_response>\n{\"t\": 9}\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n"
+ },
+ {
+  "effort": "off",
+  "messages": [
+   {
+    "role": "user",
+    "content": "x"
+   },
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "wetter",
+       "arguments": {}
+      }
+     }
+    ]
+   },
+   {
+    "role": "tool",
+    "content": "leer"
+   }
+  ],
+  "tools": [
+   {
+    "type": "function",
+    "function": {
+     "name": "wetter",
+     "description": "Wetter für <Ort>",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "ort": {
+        "type": "string"
+       },
+       "tage": {
+        "type": "integer"
+       }
+      }
+     }
+    }
+   }
+  ],
+  "text": "<|im_start|>system\n# Tools\n\nYou have access to the following functions:\n\n<tools>\n{\"type\": \"function\", \"function\": {\"name\": \"wetter\", \"description\": \"Wetter für <Ort>\", \"parameters\": {\"type\": \"object\", \"properties\": {\"ort\": {\"type\": \"string\"}, \"tage\": {\"type\": \"integer\"}}}}}\n</tools>\n\nIf you choose to call a function ONLY reply in the following format with NO suffix:\n\n<tool_call>\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n<parameter=example_parameter_2>\nThis is the value for the second parameter\nthat can span\nmultiple lines\n</parameter>\n</function>\n</tool_call>\n\n<IMPORTANT>\nReminder:\n- Function calls MUST follow the specified format: an inner <function=...></function> block must be nested within <tool_call></tool_call> XML tags\n- Required parameters MUST be specified\n- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nx<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n<tool_call>\n<function=wetter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\nleer\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
+ },
+ {
+  "effort": "low",
+  "messages": [
+   {
+    "role": "user",
+    "content": "x"
+   },
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "wetter",
+       "arguments": {}
+      }
+     }
+    ]
+   },
+   {
+    "role": "tool",
+    "content": "leer"
+   }
+  ],
+  "tools": [
+   {
+    "type": "function",
+    "function": {
+     "name": "wetter",
+     "description": "Wetter für <Ort>",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "ort": {
+        "type": "string"
+       },
+       "tage": {
+        "type": "integer"
+       }
+      }
+     }
+    }
+   }
+  ],
+  "text": "<|im_start|>system\nReasoning effort is set to low. Keep your thinking brief and focused, moving directly to the conclusion without unnecessary elaboration.\n\n# Tools\n\nYou have access to the following functions:\n\n<tools>\n{\"type\": \"function\", \"function\": {\"name\": \"wetter\", \"description\": \"Wetter für <Ort>\", \"parameters\": {\"type\": \"object\", \"properties\": {\"ort\": {\"type\": \"string\"}, \"tage\": {\"type\": \"integer\"}}}}}\n</tools>\n\nIf you choose to call a function ONLY reply in the following format with NO suffix:\n\n<tool_call>\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n<parameter=example_parameter_2>\nThis is the value for the second parameter\nthat can span\nmultiple lines\n</parameter>\n</function>\n</tool_call>\n\n<IMPORTANT>\nReminder:\n- Function calls MUST follow the specified format: an inner <function=...></function> block must be nested within <tool_call></tool_call> XML tags\n- Required parameters MUST be specified\n- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nx<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n<tool_call>\n<function=wetter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\nleer\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n"
+ },
+ {
+  "effort": "medium",
+  "messages": [
+   {
+    "role": "user",
+    "content": "x"
+   },
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "wetter",
+       "arguments": {}
+      }
+     }
+    ]
+   },
+   {
+    "role": "tool",
+    "content": "leer"
+   }
+  ],
+  "tools": [
+   {
+    "type": "function",
+    "function": {
+     "name": "wetter",
+     "description": "Wetter für <Ort>",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "ort": {
+        "type": "string"
+       },
+       "tage": {
+        "type": "integer"
+       }
+      }
+     }
+    }
+   }
+  ],
+  "text": "<|im_start|>system\n# Tools\n\nYou have access to the following functions:\n\n<tools>\n{\"type\": \"function\", \"function\": {\"name\": \"wetter\", \"description\": \"Wetter für <Ort>\", \"parameters\": {\"type\": \"object\", \"properties\": {\"ort\": {\"type\": \"string\"}, \"tage\": {\"type\": \"integer\"}}}}}\n</tools>\n\nIf you choose to call a function ONLY reply in the following format with NO suffix:\n\n<tool_call>\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n<parameter=example_parameter_2>\nThis is the value for the second parameter\nthat can span\nmultiple lines\n</parameter>\n</function>\n</tool_call>\n\n<IMPORTANT>\nReminder:\n- Function calls MUST follow the specified format: an inner <function=...></function> block must be nested within <tool_call></tool_call> XML tags\n- Required parameters MUST be specified\n- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nx<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n<tool_call>\n<function=wetter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\nleer\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n"
+ },
+ {
+  "effort": "high",
+  "messages": [
+   {
+    "role": "user",
+    "content": "x"
+   },
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "wetter",
+       "arguments": {}
+      }
+     }
+    ]
+   },
+   {
+    "role": "tool",
+    "content": "leer"
+   }
+  ],
+  "tools": [
+   {
+    "type": "function",
+    "function": {
+     "name": "wetter",
+     "description": "Wetter für <Ort>",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "ort": {
+        "type": "string"
+       },
+       "tage": {
+        "type": "integer"
+       }
+      }
+     }
+    }
+   }
+  ],
+  "text": "<|im_start|>system\nReasoning effort is set to xhigh. Please think carefully through the task, validate key assumptions, consider plausible alternatives, and prioritize correctness, consistency, and clarity in the final answer.\n\n# Tools\n\nYou have access to the following functions:\n\n<tools>\n{\"type\": \"function\", \"function\": {\"name\": \"wetter\", \"description\": \"Wetter für <Ort>\", \"parameters\": {\"type\": \"object\", \"properties\": {\"ort\": {\"type\": \"string\"}, \"tage\": {\"type\": \"integer\"}}}}}\n</tools>\n\nIf you choose to call a function ONLY reply in the following format with NO suffix:\n\n<tool_call>\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n<parameter=example_parameter_2>\nThis is the value for the second parameter\nthat can span\nmultiple lines\n</parameter>\n</function>\n</tool_call>\n\n<IMPORTANT>\nReminder:\n- Function calls MUST follow the specified format: an inner <function=...></function> block must be nested within <tool_call></tool_call> XML tags\n- Required parameters MUST be specified\n- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT><|im_end|>\n<|im_start|>user\nx<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n<tool_call>\n<function=wetter>\n</function>\n</tool_call><|im_end|>\n<|im_start|>user\n<tool_response>\nleer\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think>\n"
+ }
+]

@@ -1,0 +1,24 @@
+[package]
+name = "ikarus-adapter"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+device = ["dep:ikarus-engine"]
+
+[dependencies]
+ikarus-lookup = { path = "../ikarus-lookup" }
+ikarus-scheduler = { path = "../ikarus-scheduler" }
+ikarus-sampler = { path = "../ikarus-sampler" }
+ikarus-loader = { path = "../ikarus-loader" }
+ikarus-engine = { path = "../ikarus-engine", optional = true }
+
+[[example]]
+name = "resident_check"
+required-features = ["device"]
+
+[[example]]
+name = "decode_m8"
+required-features = ["device"]

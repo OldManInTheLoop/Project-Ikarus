@@ -1,0 +1,12 @@
+[package]
+name = "ikarus-kv"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+
+# Only the optional device adapter links to the system Level Zero loader.
+[features]
+level-zero = []

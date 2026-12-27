@@ -1,0 +1,17 @@
+[package]
+name = "ikarus-engine"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Ikarus: gemeinsamer Gerätegraph und Zwischenkernel für Prefill und Decode (Integration, Opus)"
+
+[dependencies]
+ikarus-l0 = { path = "../ikarus-l0" }
+ikarus-loader = { path = "../ikarus-loader" }
+ikarus-cpu = { path = "../ikarus-cpu" }
+ikarus-decode = { path = "../ikarus-decode" }
+ikarus-prefill = { path = "../ikarus-prefill", features = ["level-zero"] }
+
+ikarus-kv = { path = "../ikarus-kv" }
+ikarus-sampler = { path = "../ikarus-sampler" }

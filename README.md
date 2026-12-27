@@ -1,0 +1,221 @@
+<p align="center">
+  <img src="assets/ikarus-banner.png" alt="Project: Ikarus — Rust + Xe2-AOT Inference Engine" width="100%">
+</p>
+
+<p align="center">
+  <strong>English</strong> ·
+  <a href="README.de.md">Deutsch</a> ·
+  <a href="README.fr.md">Français</a> ·
+  <a href="README.it.md">Italiano</a>
+</p>
+
+<h1 align="center">Project: Ikarus — <code>v0.1.0-alpha</code></h1>
+
+<p align="center">
+  <strong>A from-scratch Rust LLM inference server built exclusively for Intel Arc Pro B70 &amp; B60 GPUs</strong><br>
+  AOT-compiled OpenCL &amp; ESIMD kernels on Level Zero · Unmodified GGUF · 8 concurrent slots · 4-bit KV · SSD session persistence
+</p>
+
+<p align="center">
+  <a href="#benchmarks">Benchmarks</a> ·
+  <a href="#why-ikarus">Why Ikarus</a> ·
+  <a href="#development-timeline">Timeline</a> ·
+  <a href="#architecture">Architecture</a> ·
+  <a href="#quick-start">Quick Start</a> ·
+  <a href="FLAGS.md">Flags &amp; Launch Configs</a> ·
+  <a href="#known-alpha-limitations">Alpha Limits</a>
+</p>
+
+---
+
+## What is Project: Ikarus?
+
+**Project: Ikarus** is a single-binary (~69 MB) LLM inference server written in **Rust**, built **exclusively for Intel Arc Pro B70 and Intel Arc Pro B60 GPUs** (Intel Xe2 / Battlemage). All OpenCL and ESIMD compute kernels are compiled **Ahead-of-Time (AOT)** directly into the executable — zero Python runtime, zero framework overhead, zero runtime JIT warmup, and **zero re-quantization** of your GGUF model files.
+
+> **Hardware Scope:** Ikarus targets **only Intel Arc Pro B70 and Intel Arc Pro B60 cards**, as these are the only GPUs I have available for development and testing. All `v0.1.0-alpha` benchmarks and verification runs below were measured on an **Intel Arc Pro B70 (32 GB)**. Other GPUs (NVIDIA, AMD, Apple Silicon, older Intel Arc A-series) are not supported.
+
+One unified binary (`v0.1.0-alpha`, 2026-12-26) serves three distinct model architectures — one active model at a time — over **OpenAI** and **Anthropic** APIs, including tool calling, vision, multi-token prediction (MTP), and a built-in **4-language live monitor (DE / EN / IT / FR)** with zero external dependencies.
+
+<p align="center">
+  <img src="assets/monitor-live.png" alt="Ikarus live local API monitor running Mistral 5 Nano on Intel Arc Pro B70" width="100%"><br>
+  <sub>Built-in zero-dependency live monitor (<code>http://127.0.0.1:8000/</code>, DE / EN / IT / FR): Mistral 5 Nano (95B MXFP4) serving live at 123.9 tok/s on Intel Arc Pro B70 (222/230 W), 94.4% VRAM expert cache hit rate, 8 CPU workers, and 41 conversations tiered across VRAM, RAM, and NVMe SSD.</sub>
+</p>
+
+| Model (Base) | Verified GGUF Source | Context / Slot | Slots | MTP | Cold Start | Active Features |
+|---|---|---:|---:|---:|---:|---|
+| **[Mistral 5 Nano (95B)](https://huggingface.co/mistralai/Mistral-5-Nano-95B-A7B)** | [`MXFP4` (HF — native MXFP4 experts)](https://huggingface.co/roman220220/Mistral-5-Nano-95B-A7B-GGUF-jang-imatrix) | 128K | 8 | K=3 | 20 s | Vision, 8 CPU workers, hot-expert profile, 2-stage LM head |
+| **[Qwen3.8 Flash Next](https://huggingface.co/Qwen/Qwen3.8-Flash-Next)** | [`GSQ-RCO IQ3_XXS` (HF)](https://huggingface.co/ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF) | 128K | 8 | K=3 | 15 s | Vision, 8 CPU workers, hot-expert profile, `O_DIRECT` PLE |
+| **[Qwen4 35B A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B)** | [`GSQ-RCO IQ3_XXS` (HF)](https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF) | 256K | 8 | K=6 | 4 s | Vision, `O_DIRECT` PLE, GPU language filter v4, Fused 256 MiB indexer |
+
+---
+
+<a id="why-ikarus"></a>
+## Why I Built Project: Ikarus *(Author's Note)*
+
+> My original training is in **test and measurement engineering**. My first PC was a **Sanyo MBC-555** (if you know what that is, you have a pretty good idea how old I am). After that I moved into **medical imaging**, specializing in digital imaging and later digital tomography, working across R&D, product management, and as a department head. Today, most of my time goes into **process simulations**.
+>
+> So why build my own LLM inference engine now? First, because I am "cheap": I neither want to nor can justify paying current RTX GPU or DDR5 RAM prices, so I deliberately built a system around cards that were very affordable when I bought them and standard DDR4 RAM. Second, because I simply love this kind of engineering challenge — and the tools we have today actually make it possible to pull something like this off.
+>
+> Pushing the hardware to get everything out of it that's in there is what motivates me. Along the way, you also get to know the tools you work with — Claude, Antigravity, Codex, Qwen Code, DeepSeek Harness, etc. — in real depth, including where their limits are.
+
+---
+
+<a id="development-timeline"></a>
+## Development History (Oct – Dec 2026)
+
+Ikarus `v0.1.0-alpha` did not appear out of thin air in a week — it is the **third attempt** on the Intel Arc Pro B70. Both earlier projects were **scrapped** after hitting architectural dead ends, and every kernel and memory decision here builds on what failed before:
+
+| Attempt | Period | Outcome & Lesson Learned |
+|---|---|---|
+| **1. Aeolus** *(scrapped)* | Late Oct 2026 | First B70 engine & server exploration (SYCL / oneMKL experiments, early QSA & MTP exactness gates). **Scrapped** because saturating Xe2 without framework overhead required direct AOT kernel and memory control. |
+| **2. Ikarus v1 (`rc1.1.1`)** *(scrapped)* | Early–Mid Dec 2026 | First Rust + Xe2-AOT (`bmg-g31`, `ocloc` + Level Zero) engine using a custom `.xe2pack` format. Established the B70 hardware roofline (608 GB/s GDDR6 spec, 576 GB/s measured LM head), 4-bit KV cache, and `O_DIRECT` PLE. **Scrapped** because custom pack conversion added unnecessary complexity and 136 s cold starts. |
+| **3. Ikarus Rebuild (`v0.1.0-alpha`)** | Dec 18 – Dec 26, 2026 | Clean-sheet 13-crate Rust rebuild directly on **unmodified GGUFs** in one ~69 MB binary (4–20 s cold start):<br>• **Dec 18–22:** Core runtime, GGUF loader, 4-bit KV, `O_DIRECT` PLE, FP16 vision for Qwen4 & Flash Next.<br>• **Dec 23–24:** Mistral 5 Nano (95B MXFP4) bring-up (65 → 122 tok/s, 2× prefill, vision), chunked prefill preemption (up to 11.8× shorter decode stalls), shared subagent prompt head (~3× faster startup), Qwen4 scale-search fix (106 → 115/120 arithmetic) & GPU language filter v4.<br>• **Dec 25:** 8 parallel CPU workers (Nano +13%, Flash Next +5% in 8-client batches), persistent hot-expert profile, 3-tier VRAM → RAM → SSD session persistence (41–103 ms restore).<br>• **Dec 26:** Qwen4 `TILED64` + Fused Indexer (`256 MiB`, 260K prefill `43.67 s → 36.09 s`, 1,922/1,922 checksums equal), 24/24 review findings closed, 4-language live monitor verified (0 JS errors) → **`v0.1.0-alpha`**. |
+
+---
+
+<a id="benchmarks"></a>
+## Benchmarks & Verified Quality
+
+All throughput numbers are client-side medians measured on an **Intel Arc Pro B70 (32 GB, 230 W)** over Port 8000 with 8 slots, 4-bit KV cache, model-card sampling defaults, and MTP enabled.
+
+### 1. Output & Prefill Throughput (1 Client vs. 8 Concurrent Clients)
+
+![Ikarus v0.1.0-alpha Output Throughput on Intel Arc Pro B70](assets/bench-throughput.svg)
+
+| Metric (Median, tok/s) | Mistral 5 Nano (128K) | Qwen3.8 Flash Next (128K) | Qwen4 35B A3B (256K) |
+|---|---:|---:|---:|
+| **Prefill — 32K prompt** | 4,795 | 4,210 | 7,595 |
+| **Prefill — 128K prompt** | 4,143 | 4,117 | 6,835 |
+| **Decode — 1 Client (DE / EN / Python)** | 111 / 122 / 121 | 87 / 98 / 108 | 169 / 178 / 237 |
+| **Decode — 1 Client after 32K prompt** | 126 | 85 | 162 |
+| **Decode — 8 Clients aggregate** | **221** | **194** | **406** |
+
+### 2. Established System Roofline (Intel Arc Pro B70 · 32 GB)
+
+Instead of marketing claims, Ikarus is measured against the physical limits of the **Intel Arc Pro B70** (`bmg-g31`, 608 GB/s GDDR6 spec, 183.5 TFLOPS FP16 / 366.9 TOPS INT8 DPAS). At an effective GEMV bandwidth of **556 GB/s** (91.4% of nominal peak; Ikarus's `Q6_K` LM-head kernel reaches **576 GB/s**, or 94.7% of peak), the ridge point sits at **~660 INT8 ops/byte** — making decode strictly memory-bandwidth-bound.
+
+![Intel Arc Pro B70 Established System Roofline](assets/bench-roofline-b70.svg)
+
+| Context Length (Qwen4 35B A3B) | Active Bytes / Token (B1) | Ideal RAW Ceiling B1 (556 GB/s) | Ideal RAW Ceiling B4 / B8 (556 GB/s) | KV + State / Slot |
+|---|---:|---:|---:|---:|
+| **2K** | 2.596 GB | 214 tok/s | 483 / 631 tok/s | 73 MiB |
+| **32K** | 2.659 GB | 209 tok/s | 464 / 600 tok/s | 266 MiB |
+| **128K** | 2.785 GB | 200 tok/s | 420 / 529 tok/s | 885 MiB |
+| **256K** | 2.953 GB | 188 tok/s | 373 / 456 tok/s | 1,710 MiB |
+
+*Model assumptions: single read per active matrix (1,467.5 MB shared dense + 566.2 MB 8/256 routed experts + 425.6 MB head/HC + 125.8 MB GDN FP32 state + KV/index), excluding activation traffic, PLE I/O, sampling, and host sync. With MTP (K=6), Ikarus surpasses the single-client RAW bandwidth ceiling on Python (`237 tok/s`) and delivers `349` / `406 tok/s` end-to-end over Port 8000 at 4 / 8 concurrent clients.*
+
+### 3. Qwen4 260K-Token Prefill Optimization
+
+![Qwen4 260K-Token Prefill Progression](assets/bench-qwen4-prefill-260k.svg)
+
+### 4. Multi-Agent Responsiveness Under Load
+
+Long prompts no longer freeze active chats: Ikarus preempts chunked prefills between layers so active decode streams continue smoothly. Parallel subagents sharing a system prompt and tool schema share a single prefill pass.
+
+![Multi-Agent Responsiveness](assets/bench-latency-responsiveness.svg)
+
+### 5. Verified Quality & Correctness
+
+| Verification Suite | Mistral 5 Nano | Qwen3.8 Flash Next | Qwen4 35B A3B | Requirement |
+|---|---:|---:|---:|---|
+| **Long-Context Retrieval & Reasoning** | **20 / 20** (128K) | **20 / 20** (128K) | **25 / 28** (256K) | ≥ 82% / ≥ 23 — **Pass** |
+| **60 Tool-Calling Tasks (8 Concurrent Clients)** | **60 / 60** | **56 / 60**\* | **58 / 60** | ≥ 55 — **Pass** |
+| **2-Stage LM Head Precision (`MARGIN = 1.50`)** | 0 / 16,000 top-64 losses | n/a | n/a | min margin `0.408` — **Pass** |
+| **Fused 260K Indexer Checksums** | n/a | n/a | **1,922 / 1,922** identical | 100% bit-exact — **Pass** |
+| **Security & Correctness Review (24 Findings)** | 24 / 24 closed | 24 / 24 closed | 24 / 24 closed | **Pass** |
+
+*\*Transparency note on Flash Next: Scored `56/60` on build `7b5bede` and `54/60` in a single run on `9dd674b` with CPU workers enabled. A 3-arm determinism test (50 tasks/arm) proved `50/50` character-identical outputs to `7b5bede` with CPU workers off — confirming zero kernel regression; the run-to-run variance comes from CPU/GPU floating-point rounding differences (`2.9e-7` median).*
+
+---
+
+<a id="architecture"></a>
+## Architecture: 3-Tier Memory & Hybrid Compute
+
+Running 35B–95B Mixture-of-Experts (MoE) models on a 32 GB card without degrading weights requires strict control over where every byte lives:
+
+![Ikarus 3-Tier Memory and Hybrid Compute Architecture](assets/architecture-memory-tiers.svg)
+
+- **Custom Qwen4 GPU Language Filter (`--langfix`, optional):** Our own GPU-side language filter v4 prevents unwanted Chinese character leaks in non-Chinese output (verified on German: reduced from `7/80` to **`0/80`** with zero throughput loss and full MTP compatibility; French and Italian tests are currently in progress). It is completely optional and can be turned off at any time (`LANGFIX=` in `tools/serve-qwen4.sh`, or simply omit `--langfix`).
+- **Slot Independence:** Short prompts, prefill chunk boundaries, and concurrent slots produce the same results as isolated single-client runs.
+- **Hardened HTTP Server:** Segmented tokenization prevents Special-Token Injection (user text like `<|im_end|>` is never interpreted as a control token), 60 s Slowloris deadlines, 128-connection cap, 64 MiB chunked limit, and graceful `SIGTERM` session flush to SSD.
+- **Zero-Dependency Live Monitor:** Served at `http://127.0.0.1:8000/` in **DE / EN / IT / FR** (`--lang`, `IKARUS_LANG`, or `Accept-Language`). Displays GPU power/temperature, VRAM/RAM/SSD KV usage, expert cache hit rates, `O_DIRECT` PLE reads, energy per token (`kJ/token`), and active/cached sessions.
+
+---
+
+<a id="quick-start"></a>
+## Quick Start
+
+### Requirements (Linux `x86_64`)
+
+- **GPU (Required):** **Intel Arc Pro B70** or **Intel Arc Pro B60** (Xe2 / Battlemage) with **Resizable BAR (ReBAR)** and **Above 4G Decoding** enabled in BIOS. *(Only B70 and B60 are supported and tested.)*
+- **Runtime only (prebuilt binary):** Linux `xe` kernel driver, Intel Compute Runtime, and `libze_loader` — **no Rust, no `ocloc`, no Intel oneAPI needed**.
+- **Building from source:** Rust (Edition 2024), Intel `ocloc`, Intel oneAPI DPC++ compiler (`icpx`), and `libze-dev`.
+
+### Build & Offline Tests
+
+```bash
+# 1. Verify build toolchain (set ICPX=/path/to/icpx if not in default oneAPI path)
+./tools/check-build-env.sh
+
+# 2. Build single release binary (AOT-compiles OpenCL & ESIMD kernels for Xe2)
+cargo build --release -p ikarus-server --bin ikarus-server
+
+# 3. Run offline unit tests (no GPU load)
+cargo test --workspace --lib
+```
+
+### Run a Model
+
+Point `MODEL` to your unmodified local GGUF file:
+
+```bash
+# Mistral 5 Nano (95B MXFP4 · 128K · 8 slots · MTP · Vision · 8 CPU workers)
+SERVER=./target/release/ikarus-server \
+MODEL=/path/to/Mistral-5-Nano-95B-A7B-MXFP4-Q8_0-00001-of-00002.gguf \
+./tools/serve-nano.sh 127.0.0.1:8000
+
+# Qwen3.8 Flash Next (IQ3_XXS · 128K · 8 slots · MTP · Vision · 8 CPU workers)
+SERVER=./target/release/ikarus-server \
+MODEL=/path/to/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf \
+./tools/serve-flash-next.sh 127.0.0.1:8000
+
+# Qwen4 35B A3B (IQ3_XXS · 256K · 8 slots · MTP K=6 · Vision · Fused Indexer)
+# Add LANGFIX= (empty) to disable the custom GPU language filter, or pass LANGFIX=/path/to/qwen4-langfix-v4.lfx
+SERVER=./target/release/ikarus-server \
+IKARUS_INDEX_FUSED=1 IKARUS_INDEX_MIB=256 \
+MODEL=/path/to/Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf \
+./tools/serve-qwen4.sh 127.0.0.1:8000 --context 262144
+```
+
+**Endpoints:**
+- **Live Monitor:** `http://127.0.0.1:8000/`
+- **OpenAI API:** `http://127.0.0.1:8000/v1`
+- **Anthropic API:** `ANTHROPIC_BASE_URL=http://127.0.0.1:8000`
+- **Health / Active Model:** `curl -s http://127.0.0.1:8000/v1/models`
+
+Full build details and troubleshooting: see [`BUILDING.md`](BUILDING.md).  
+Complete direct `ikarus-server` launch configurations for all three models + full CLI flags and `IKARUS_*` environment variable reference: see **[`FLAGS.md`](FLAGS.md)**.
+
+---
+
+<a id="known-alpha-limitations"></a>
+## Known Alpha Limitations (`v0.1.0-alpha`)
+
+This is an honest alpha release — here is what has **not** been tested yet:
+
+- **Hardware scope:** Built and tested exclusively for **Intel Arc Pro B70** and **Intel Arc Pro B60** GPUs (I only have these cards available for testing; other GPUs are unsupported).
+- **Intel Arc Pro B60 testing:** Testing on the **Intel Arc Pro B60** is not yet complete (`v0.1.0-alpha` benchmarks and full verification were run on the **Intel Arc Pro B70 32 GB**).
+- **8 × 128K simultaneous soak test** under prolonged multi-hour load.
+- **Live 600 s idle SSD migration** inside the running service for Qwen4 and Flash Next (verified for Nano in-service and for Qwen4/Flash Next on graceful stop/restart).
+- **Remaining decode-step overhead:** ~1.2 ms/step outside GPU kernel times and the 4→5 row latency step (+2.4 ms) on Qwen4 are identified targets for closing the remaining gap to the B70 roofline.
+- **Privacy note on SSD session cache:** Cached conversations in `cache/` are stored as unencrypted token sequences readable only by the owning OS user (auto-pruned after 3 days / 50 GB cap).
+
+---
+
+## Credits, Models & License
+
+- **License:** Ikarus is released under the [MIT License](LICENSE). Model weights remain governed by the licenses on their respective model cards.
+- **Base Models:** [Mistral AI (`Mistral-5-Nano-95B-A7B`)](https://huggingface.co/mistralai/Mistral-5-Nano-95B-A7B) · [Qwen (`Qwen3.8-Flash-Next`)](https://huggingface.co/Qwen/Qwen3.8-Flash-Next) · [Qwen (`Qwen4-35B-A3B`)](https://huggingface.co/Qwen/Qwen4-35B-A3B) — subject to the licenses on their respective model cards.
+- **Verified GGUF Quantizations:** [ISTA-DASLab (`Qwen4-35B-A3B-GSQ-RCO-GGUF`)](https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF) · [ISTA-DASLab (`Qwen3.8-Flash-Next-GSQ-RCO-GGUF`)](https://huggingface.co/ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF) · [roman220220 (`Mistral-5-Nano-95B-A7B` — **MXFP4** GGUF)](https://huggingface.co/roman220220/Mistral-5-Nano-95B-A7B-GGUF-jang-imatrix).
+- **Format & Ecosystem:** [GGUF / ggml](https://github.com/ggml-org/llama.cpp).

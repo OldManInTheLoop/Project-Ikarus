@@ -1,0 +1,24 @@
+[package]
+name = "ikarus-server"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Ikarus: OpenAI- und Anthropic-kompatibler HTTP/SSE-Server mit Qwen4-Tokenizer"
+
+[[bin]]
+name = "ikarus-server"
+path = "src/main.rs"
+
+[dependencies]
+sha2 = "0.10.9"
+ikarus-adapter = { path = "../ikarus-adapter", features = ["device"] }
+ikarus-engine = { path = "../ikarus-engine" }
+ikarus-prefill = { path = "../ikarus-prefill", features = ["level-zero"] }
+ikarus-vision = { path = "../ikarus-vision" }
+ikarus-loader = { path = "../ikarus-loader" }
+ikarus-scheduler = { path = "../ikarus-scheduler" }
+ikarus-sampler = { path = "../ikarus-sampler" }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = { version = "1.0.154", features = ["preserve_order"] }
+regex = "1.13.1"

@@ -1,0 +1,53 @@
+# Korpus (48, examples/gen_ids, 300 Token greedy, Option B):
+Erkläre, wie eine Demokratie funktioniert und welche Rolle Wahlen dabei spielen.
+Schreibe ein einfaches Rezept für einen Apfelkuchen mit Zutatenliste.
+Was sind die wichtigsten Ursachen des Ersten Weltkriegs?
+Wie funktioniert die Photosynthese bei Pflanzen?
+Gib mir fünf Tipps, wie ich besser schlafen kann.
+Erkläre den Unterschied zwischen Wetter und Klima.
+Schreibe eine kurze Geschichte über einen Hund, der sich im Wald verirrt.
+Wie beantrage ich in Deutschland einen neuen Personalausweis?
+Was ist der Unterschied zwischen einer GmbH und einer Aktiengesellschaft?
+Erkläre einem Kind, warum der Himmel blau ist.
+Welche Vor- und Nachteile hat das Arbeiten im Homeoffice?
+Fasse die Handlung von Goethes Faust kurz zusammen.
+Wie entsteht ein Gewitter?
+Schreibe eine höfliche Absage auf eine Einladung zu einer Hochzeit.
+Was sollte man bei einer Erkältung tun und wann sollte man zum Arzt gehen?
+Erkläre, wie das Internet grundsätzlich funktioniert.
+Welche Sehenswürdigkeiten sollte man in Berlin besuchen?
+Wie lege ich einen Gemüsegarten auf dem Balkon an?
+Was bedeutet Inflation und wie wirkt sie sich auf Ersparnisse aus?
+Schreibe ein Gedicht über den Herbst.
+Erkläre die Grundregeln des Schachspiels.
+Wie bereite ich mich am besten auf ein Vorstellungsgespräch vor?
+Was ist der Treibhauseffekt?
+Beschreibe den Aufbau einer Zelle.
+Welche Rechte habe ich als Mieter, wenn die Wohnung Schimmel hat?
+Erkläre die Geschichte der Berliner Mauer.
+Wie funktioniert ein Elektroauto im Vergleich zu einem Verbrenner?
+Gib Tipps für einen gesunden Frühstück.
+Was ist künstliche Intelligenz und wo wird sie heute eingesetzt?
+Schreibe einen kurzen Brief an deine Großmutter zum Geburtstag.
+Wie funktioniert das deutsche Rentensystem?
+Erkläre, warum Bienen für die Landwirtschaft wichtig sind.
+Wie trainiere ich für meinen ersten Halbmarathon?
+Was waren die Folgen der Industrialisierung in Europa?
+Beschreibe, wie man ein Fahrrad repariert, wenn der Reifen platt ist.
+Welche Rolle spielt die Europäische Union für Deutschland?
+Erkläre den Wasserkreislauf der Erde.
+Wie kann ich im Alltag Energie sparen?
+Schreibe eine Produktbeschreibung für einen Rucksack zum Wandern.
+Was ist der Unterschied zwischen Viren und Bakterien?
+Erkläre, wie Zinsen bei einem Kredit berechnet werden.
+Wie erziehe ich einen jungen Hund richtig?
+Was macht ein gutes Teamklima in einer Firma aus?
+Erkläre die Relativitätstheorie in einfachen Worten.
+Wie plane ich eine Reise nach Italien mit dem Zug?
+Was sind die Aufgaben des Bundestages?
+Beschreibe die Vorteile von Fahrradfahren für die Gesundheit.
+Erkläre, wie man eine Steuererklärung in Deutschland macht.
+# Test (nicht im Korpus):
+Erkläre in einfachen Worten, wie ein Kühlschrank funktioniert und warum er Wärme nach außen abgibt.
+Schreibe eine kurze E-Mail an meinen Vermieter, weil die Heizung seit drei Tagen nicht funktioniert.
+Erzähle eine kurze Geschichte über ein Mädchen, das einen alten Schlüssel auf dem Dachboden findet.

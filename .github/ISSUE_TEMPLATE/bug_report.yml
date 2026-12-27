@@ -1,0 +1,79 @@
+name: Bug Report
+description: Report a reproducible bug or hardware issue on Intel Arc Pro B70 / B60
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing **Project: Ikarus (`v0.1.0-alpha`)**!
+        Please note that Ikarus targets **exclusively Intel Arc Pro B70 and Intel Arc Pro B60 GPUs** (other GPUs are unsupported; B60 testing is still in progress).
+
+  - type: dropdown
+    id: gpu
+    attributes:
+      label: GPU Model
+      description: Which Intel Arc Pro card are you running?
+      options:
+        - Intel Arc Pro B70 (32 GB)
+        - Intel Arc Pro B60 (24 GB)
+        - Other (unsupported)
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: bios
+    attributes:
+      label: Hardware & BIOS Checks
+      options:
+        - label: Resizable BAR (ReBAR) and Above 4G Decoding are enabled in BIOS
+          required: true
+        - label: Linux `xe` kernel driver and Intel Compute Runtime / Level Zero are installed
+          required: true
+
+  - type: input
+    id: system
+    attributes:
+      label: OS, Kernel & Driver Versions
+      description: Output of `uname -r`, Intel Compute Runtime version, and `libze1` / `ocloc --version` (if built from source).
+      placeholder: "Ubuntu 24.04 · Linux 6.14 · intel-opencl-icd 26.44.40734.8 · 128 GB DDR4"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: model
+    attributes:
+      label: Model & GGUF
+      options:
+        - Mistral 5 Nano (95B MXFP4)
+        - Qwen3.8 Flash Next (GSQ-RCO IQ3_XXS)
+        - Qwen4 35B A3B (GSQ-RCO IQ3_XXS)
+        - Other GGUF
+    validations:
+      required: true
+
+  - type: textarea
+    id: command
+    attributes:
+      label: Launch Command & Environment Flags
+      description: Exact command or `tools/serve-*.sh` invocation and any `IKARUS_*` environment overrides.
+      render: bash
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Clear description of the bug, expected vs. actual behavior, and steps to reproduce.
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Server Logs / Diagnostics
+      description: Relevant lines from stdout or `~/.local/state/ikarus/log/` (remove any private prompt text before posting).
+      render: text
+    validations:
+      required: false
