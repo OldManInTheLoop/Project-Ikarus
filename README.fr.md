@@ -31,7 +31,7 @@
 
 **Project: Ikarus** est un serveur d'inférence LLM en un seul binaire Rust (~69 Mo), conçu **exclusivement pour les cartes Intel Arc Pro B70 et Intel Arc Pro B60** (Intel Xe2 / Battlemage). Tous les noyaux OpenCL et ESIMD sont compilés **Ahead-of-Time (AOT)** directement dans l'exécutable — sans runtime Python, sans surcharge de framework, sans compilation JIT au démarrage et **sans re-quantification** de vos fichiers GGUF.
 
-> **Périmètre matériel :** Ikarus vise **uniquement les cartes Intel Arc Pro B70 et Intel Arc Pro B60**, car ce sont les seuls GPU dont je dispose pour développer et tester. Tous les benchmarks et vérifications de `v0.1.0-alpha` ont été mesurés sur une **Intel Arc Pro B70 (32 Go)**. Les autres GPU (NVIDIA, AMD, Apple Silicon, anciennes Intel Arc série A) ne sont pas pris en charge.
+> **Périmètre plateforme & matériel :** Ikarus fonctionne **uniquement sous Linux (`x86_64`)** (Windows et macOS ne sont ni pris en charge ni prévus) et vise **uniquement les cartes Intel Arc Pro B70 et Intel Arc Pro B60**, car ce sont les seuls GPU dont je dispose pour développer et tester. Tous les benchmarks et vérifications de `v0.1.0-alpha` ont été mesurés sur une **Intel Arc Pro B70 (32 Go)**. Les autres GPU (NVIDIA, AMD, Apple Silicon, anciennes Intel Arc série A) ne sont ni pris en charge ni prévus.
 
 Un seul binaire unifié (`v0.1.0-alpha`, 26/12/2026) sert trois architectures de modèles différentes — un modèle actif à la fois — via les API **OpenAI** et **Anthropic**, avec appels d'outils, vision, prédiction multi-tokens (MTP) et un **moniteur temps réel en 4 langues (DE / EN / IT / FR)** sans aucune dépendance externe.
 
@@ -76,6 +76,22 @@ Ikarus `v0.1.0-alpha` n'est pas apparu de nulle part en une semaine : c'est la *
 ## Benchmarks & Qualité vérifiée
 
 Toutes les mesures sont des médianes côté client sur **Intel Arc Pro B70 (32 Go, 230 W)** sur le port 8000 (8 slots, KV 4 bits, paramètres d'échantillonnage des fiches modèles, MTP actif).
+
+### Système de benchmark, OS & pile de pilotes Intel vérifiée
+
+| Composant | Configuration vérifiée |
+|---|---|
+| **GPU** | Intel Arc Pro B70 (32 Go GDDR6, Xe2 / Battlemage G31, PCI `8086:e223`, 230 W — mesurée) + Intel Arc Pro B60 (Xe2 / Battlemage G21, PCI `8086:e211` — installée, tests en cours) ; ReBAR + Above 4G activés |
+| **CPU** | Intel Core i7-14700F (20 cœurs / 28 threads) |
+| **Mémoire RAM** | 128 Go DDR4 (123 Gio utilisables) |
+| **Carte mère** | MSI B760 GAMING PLUS WIFI DDR4 (`MS-7D98`) |
+| **Stockage NVMe** | Samsung SSD 990 PRO 2 To + WD Blue SN5000 1 To (modèles GGUF, PLE `O_DIRECT` & cache KV SSD) |
+| **OS & Noyau** | **Ubuntu 26.04.1 LTS** (`Resolute Raccoon`) · Linux **`7.3.0-10-generic`** (`x86_64`, pilote DRM `xe`) |
+| **Intel Compute Runtime** | `libze-intel-gpu1` / `intel-opencl-icd` / `intel-ocloc` **`26.44.40734.8-0`** |
+| **Intel Graphics Compiler (IGC)** | `intel-igc-core-2` / `intel-igc-opencl-2` **`2.43.9`** |
+| **Level Zero & Firmware** | `libze1` / `libze-dev` **`1.28.2-2`** · `linux-firmware-intel-graphics` **`20260319.git217ca6e4-0ubuntu2.1`** |
+
+> **Avertissement sur les pilotes :** Les versions antérieures d'Intel Compute Runtime, d'IGC, de Level Zero ou du pilote noyau Linux `xe` **peuvent contenir des bugs** sur Xe2 / Battlemage (blocages GPU, erreurs de compilation ou instabilités). Utilisez au moins la pile vérifiée ci-dessus (`26.44.40734.8-0` / IGC `2.43.9` / Linux `xe` `7.3+`) ou plus récente.
 
 ### 1. Débit de sortie & d'entrée (1 client vs 8 clients simultanés)
 
@@ -137,7 +153,7 @@ Au lieu d'arguments marketing, Ikarus est évalué face aux limites physiques de
 <a id="limites-alpha"></a>
 ## Limites connues (`v0.1.0-alpha`)
 
-- **Périmètre matériel :** Conçu et testé uniquement pour **Intel Arc Pro B70** et **Intel Arc Pro B60** (seules cartes disponibles pour les tests).
+- **Périmètre plateforme & matériel :** **Linux (`x86_64`) uniquement** (Windows et macOS ne sont ni pris en charge ni prévus), conçu et testé uniquement pour **Intel Arc Pro B70** et **Intel Arc Pro B60** (seules cartes disponibles pour les tests ; les autres GPU ne sont ni pris en charge ni prévus).
 - **Tests sur Intel Arc Pro B60 :** Pas encore terminés (`v0.1.0-alpha` est vérifié sur **Intel Arc Pro B70 32 Go**).
 - **Test d'endurance 8 × 128K** et migration SSD à 600 s d'inactivité en service pour Qwen4/Flash Next non encore vérifiés.
 - **Marge restante vers la roofline B70 :** ~1,2 ms/étape hors noyaux GPU et le saut de 4 à 5 lignes (+2,4 ms) sur Qwen4.
@@ -151,3 +167,4 @@ Au lieu d'arguments marketing, Ikarus est évalué face aux limites physiques de
 - **Modèles de base :** [Mistral AI (`Mistral-5-Nano-95B-A7B`)](https://huggingface.co/mistralai/Mistral-5-Nano-95B-A7B) · [Qwen (`Qwen3.8-Flash-Next`)](https://huggingface.co/Qwen/Qwen3.8-Flash-Next) · [Qwen (`Qwen4-35B-A3B`)](https://huggingface.co/Qwen/Qwen4-35B-A3B).
 - **Quantifications GGUF vérifiées :** [ISTA-DASLab (`Qwen4-35B-A3B-GSQ-RCO-GGUF`)](https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF) · [ISTA-DASLab (`Qwen3.8-Flash-Next-GSQ-RCO-GGUF`)](https://huggingface.co/ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF) · [roman220220 (`Mistral-5-Nano-95B-A7B` — **MXFP4** GGUF)](https://huggingface.co/roman220220/Mistral-5-Nano-95B-A7B-GGUF-jang-imatrix).
 - **Format :** [GGUF / ggml](https://github.com/ggml-org/llama.cpp).
+- **Inspiration & Apprentissage :** Merci à **Strata**, **XeStrata**, **Basalt**, **Magnitude** et à tous les autres projets open source dont j'ai pu apprendre en chemin.

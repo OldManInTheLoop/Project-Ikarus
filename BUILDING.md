@@ -2,7 +2,7 @@
 
 **Project: Ikarus** compiles its OpenCL and ESIMD compute kernels **Ahead-of-Time (AOT)** for Intel Xe2 (`bmg-g31`, e.g., Intel Arc Pro B70) at build time and embeds them directly into the single `ikarus-server` binary.
 
-> **Hardware Scope:** Ikarus is built and tested **exclusively for Intel Arc Pro B70 and Intel Arc Pro B60 GPUs** (Xe2 / Battlemage). Testing on the B60 is not yet complete; `v0.1.0-alpha` is verified on the **Intel Arc Pro B70 (32 GB)**. Other GPUs (NVIDIA, AMD, Apple Silicon, older Intel Arc A-series) are not supported.
+> **Platform & Hardware Scope:** Ikarus is **Linux (`x86_64`) only** (Windows and macOS are not supported and not planned) and built/tested **exclusively for Intel Arc Pro B70 and Intel Arc Pro B60 GPUs** (Xe2 / Battlemage). Testing on the B60 is not yet complete; `v0.1.0-alpha` is verified on the **Intel Arc Pro B70 (32 GB)**. Other GPUs (NVIDIA, AMD, Apple Silicon, older Intel Arc A-series) are not supported and not planned.
 
 - **To build**, you need Rust (Edition 2024), Intel `ocloc`, Intel oneAPI `icpx`, and the Level Zero development headers.
 - **To run** a prebuilt release binary, you need **neither Rust nor `ocloc` nor Intel oneAPI** — a current Linux kernel (`xe` driver), Intel Compute Runtime, and `libze_loader` are enough.
@@ -12,11 +12,18 @@
 ## 1. Prerequisites (Linux `x86_64`)
 
 Verified on Linux `x86_64` with:
-- **GPU:** Intel Arc Pro B70 (32 GB, Xe2 / `bmg-g31`) with **Resizable BAR (ReBAR)** and **Above 4G Decoding** enabled in BIOS, Linux `xe` driver + Intel Compute Runtime / Level Zero
+- **OS & Kernel:** **Ubuntu 26.04.1 LTS** (`Resolute Raccoon`) · Linux **`7.3.0-10-generic`** (`x86_64`, in-tree `xe` DRM driver)
+- **GPUs & Driver Stack:** Intel Arc Pro B70 (32 GB, Xe2 / `bmg-g31`, PCI `8086:e223` — verified) + Intel Arc Pro B60 (Xe2 / `bmg-g21`, PCI `8086:e211` — installed, testing in progress) with **Resizable BAR (ReBAR)** and **Above 4G Decoding** enabled in BIOS
+  - `libze-intel-gpu1` / `intel-opencl-icd` / `intel-ocloc`: **`26.44.40734.8-0`**
+  - `intel-igc-core-2` / `intel-igc-opencl-2`: **`2.43.9`**
+  - `libze1` / `libze-dev`: **`1.28.2-2`**
+  - `linux-firmware-intel-graphics`: **`20260319.git217ca6e4-0ubuntu2.1`**
 - **Rust:** Edition `2024` (tested with `rustc 1.98.1` / `cargo 1.98.1`)
-- **Intel `ocloc`:** AOT compiler for OpenCL C (tested with `26.44.40734.8`)
+- **Intel `ocloc`:** AOT compiler for OpenCL C (tested with `26.44.40734.8-0`)
 - **Intel oneAPI DPC++/C++ (`icpx`):** AOT compiler for ESIMD kernels (tested with `2026.3.0`, default path `/opt/intel/oneapi/compiler/latest/bin/icpx`, override via `ICPX=...`)
 - **Optional:** `python3` (for daily 72-hour log rotation via `tools/log-days.py`)
+
+> **Driver Version Warning:** Earlier Intel Compute Runtime, IGC, Level Zero, or Linux `xe` kernel driver versions **may be buggy** on Xe2 / Battlemage GPUs (kernel hangs, miscompiles, or instability). Use at least the verified driver versions above or newer.
 
 ### Typical Package Installation
 
