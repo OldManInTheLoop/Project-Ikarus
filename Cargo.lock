@@ -144,7 +144,7 @@ checksum = "ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a"
 
 [[package]]
 name = "ikarus-adapter"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "ikarus-engine",
  "ikarus-loader",
@@ -155,7 +155,7 @@ dependencies = [
 
 [[package]]
 name = "ikarus-cpu"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "ikarus-decode",
  "ikarus-l0",
@@ -166,7 +166,7 @@ dependencies = [
 
 [[package]]
 name = "ikarus-decode"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "ikarus-l0",
  "ikarus-loader",
@@ -174,7 +174,7 @@ dependencies = [
 
 [[package]]
 name = "ikarus-engine"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "ikarus-cpu",
  "ikarus-decode",
@@ -187,15 +187,15 @@ dependencies = [
 
 [[package]]
 name = "ikarus-kv"
-version = "0.1.0"
+version = "0.1.1"
 
 [[package]]
 name = "ikarus-l0"
-version = "0.1.0"
+version = "0.1.1"
 
 [[package]]
 name = "ikarus-loader"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "ikarus-l0",
  "libc",
@@ -204,11 +204,11 @@ dependencies = [
 
 [[package]]
 name = "ikarus-lookup"
-version = "0.1.0"
+version = "0.1.1"
 
 [[package]]
 name = "ikarus-prefill"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "ikarus-l0",
  "ikarus-loader",
@@ -216,21 +216,21 @@ dependencies = [
 
 [[package]]
 name = "ikarus-sampler"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "ikarus-loader",
 ]
 
 [[package]]
 name = "ikarus-scheduler"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "ikarus-sampler",
 ]
 
 [[package]]
 name = "ikarus-server"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "ikarus-adapter",
  "ikarus-engine",
@@ -247,7 +247,7 @@ dependencies = [
 
 [[package]]
 name = "ikarus-vision"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "image",
 ]

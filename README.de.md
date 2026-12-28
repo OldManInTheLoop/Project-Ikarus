@@ -9,7 +9,7 @@
   <a href="README.it.md">Italiano</a>
 </p>
 
-<h1 align="center">Project: Ikarus — <code>v0.1.0-alpha</code></h1>
+<h1 align="center">Project: Ikarus — <code>v0.1.1</code></h1>
 
 <p align="center">
   <strong>Von Grund auf in Rust gebauter LLM-Inferenzserver ausschliesslich für Intel Arc Pro B70 &amp; B60 GPUs</strong><br>
@@ -18,11 +18,12 @@
 
 <p align="center">
   <a href="#benchmarks">Benchmarks</a> ·
+  <a href="B60_BENCHMARKS.md">Arc Pro B60</a> ·
   <a href="#warum-ikarus">Warum Ikarus</a> ·
   <a href="#entwicklungsverlauf">Verlauf</a> ·
   <a href="#architektur">Architektur</a> ·
   <a href="#schnellstart">Schnellstart</a> ·
-  <a href="#bekannte-alpha-grenzen">Alpha-Grenzen</a>
+  <a href="#bekannte-grenzen">Grenzen</a>
 </p>
 
 ---
@@ -31,9 +32,9 @@
 
 **Project: Ikarus** ist ein einzelnes Rust-Binary (~69 MB) für grosse Sprachmodelle, entwickelt **ausschliesslich für Intel Arc Pro B70 und Intel Arc Pro B60 GPUs** (Intel Xe2 / Battlemage). Alle OpenCL- und ESIMD-Rechenkerne werden beim Bauen **Ahead-of-Time (AOT)** direkt in die ausführbare Datei eingebettet — keine Python-Laufzeit, kein Framework-Overhead, kein Runtime-JIT-Aufwärmen und **keine Umquantisierung** deiner GGUF-Modelldateien.
 
-> **Plattform- & Hardware-Scope:** Ikarus läuft **ausschliesslich unter Linux (`x86_64`)** (Windows und macOS werden nicht unterstützt und sind nicht geplant) und richtet sich **ausschliesslich an Intel Arc Pro B70 und Intel Arc Pro B60 Karten**, da ich nur auf diesen Karten entwickeln und testen kann. Alle `v0.1.0-alpha`-Benchmarks und Verifikationen wurden auf einer **Intel Arc Pro B70 (32 GB)** gemessen. Andere GPUs (NVIDIA, AMD, Apple Silicon, ältere Intel Arc A-Serie) werden nicht unterstützt und sind nicht geplant.
+> **Plattform- & Hardware-Scope:** Ikarus läuft **ausschliesslich unter Linux (`x86_64`)** (Windows und macOS werden nicht unterstützt und sind nicht geplant) und richtet sich **ausschliesslich an Intel Arc Pro B70 und Intel Arc Pro B60 Karten**, da ich nur auf diesen Karten entwickeln und testen kann. Sowohl die **Intel Arc Pro B70 (32 GB)** als auch die **Intel Arc Pro B60 (24 GB)** sind gebenchmarkt und im mehrstündigen Dauerbetrieb geprüft (27,4 h auf B70, 17,5 h auf B60 — je 0 Fehler). Andere GPUs (NVIDIA, AMD, Apple Silicon, ältere Intel Arc A-Serie) werden nicht unterstützt und sind nicht geplant.
 
-Ein einziges Binary (`v0.1.0-alpha`, 26.12.2026) bedient drei unterschiedliche Modellarchitekturen — immer ein aktives Modell zur gleichen Zeit — über **OpenAI**- und **Anthropic**-APIs inklusive Tool-Calling, Vision, Multi-Token Prediction (MTP) und einem eingebauten **4-sprachigen Live-Monitor (DE / EN / IT / FR)** ohne externe Abhängigkeiten.
+Ein einziges Binary (`v0.1.1`, 28.12.2026) bedient drei unterschiedliche Modellarchitekturen — immer ein aktives Modell zur gleichen Zeit — über **OpenAI**- und **Anthropic**-APIs inklusive Tool-Calling, Vision, Multi-Token Prediction (MTP) und einem eingebauten **4-sprachigen Live-Monitor (DE / EN / IT / FR)** ohne externe Abhängigkeiten.
 
 <p align="center">
   <img src="assets/monitor-live.png" alt="Ikarus Live-Monitor im Betrieb mit Mistral 5 Nano auf Intel Arc Pro B70" width="100%"><br>
@@ -81,7 +82,7 @@ Alle Durchsatzwerte sind clientseitige Mediane auf einer **Intel Arc Pro B70 (32
 
 | Komponente | Geprüfte Benchmark-Konfiguration |
 |---|---|
-| **GPUs** | Intel Arc Pro B70 (32 GB GDDR6, Xe2 / Battlemage G31, PCI `8086:e223`, 230 W — gebenchmarkt) + Intel Arc Pro B60 (Xe2 / Battlemage G21, PCI `8086:e211` — verbaut, Tests laufend); ReBAR + Above 4G aktiv |
+| **GPUs** | Intel Arc Pro B70 (32 GB GDDR6, Xe2 / Battlemage G31, PCI `8086:e223`, 230 W — geprüft) + Intel Arc Pro B60 (24 GB GDDR6, Xe2 / Battlemage G21, PCI `8086:e211`, PCIe 4.0 x4 — geprüft); ReBAR + Above 4G aktiv |
 | **CPU** | Intel Core i7-14700F (20 Kerne / 28 Threads) |
 | **Arbeitsspeicher** | 128 GB DDR4 (123 GiB nutzbar) |
 | **Mainboard** | MSI B760 GAMING PLUS WIFI DDR4 (`MS-7D98`) |
@@ -130,7 +131,31 @@ Lange Prompts frieren laufende Chats nicht ein: Ikarus unterbricht gestückelte 
 
 ![Multi-Agenten Reaktionszeit](assets/bench-latency-responsiveness.svg)
 
-### 5. Geprüfte Qualität & Korrektheit
+### 5. Intel Arc Pro B60 (24 GB) Benchmarks & Roofline
+
+Nativer `BMG-G21`-AOT-Build (`IKARUS_AOT_DEVICE=bmg-g21`, 0 Register-Spills; vollständige Details in **[`B60_BENCHMARKS.md`](B60_BENCHMARKS.md)**). Gemessen mit 4 Slots, 128K Kontext, MTP aktiv, Vision aus, parallel zu BERT `bge-m3` + Linux-Desktop (~20,5 GiB freies VRAM):
+- **Gemessene B60-GDDR6-Roofline:** `456,0 GB/s` Spec · **`435,3 GB/s`** Read-Only-Median (**96,7 %** der Spec) · `196,61 TOPS` INT8 XMX.
+
+| Modell auf Arc Pro B60 (24 GB) | Kaltstart | Experten im VRAM | B1 DE / EN / Python (tok/s) | B4 (4 Clients) | 32K+ Prefill & Needle | Leistung |
+|---|---:|---|---:|---:|---|---:|
+| **Qwen4 35B A3B** (`W4=0, W8=0`) | 4 s | 100 % resident | 83,5 / 91,2 / **94,8** | **141,3 tok/s** | ~2.354 eff. tok/s, Needle OK | 124,8 W |
+| **Qwen3.8 Flash Next**\* (8 CPU-Worker) | 16 s | 157 / 512 (30,7 %) | 39,1 / 36,8 / **40,9** | **56,8 tok/s** | ~1.584 eff. tok/s, Needle OK | 99,6 W |
+| **Mistral 5 Nano 95B**\* (8 CPU-Worker) | 17 s | 129 / 512 (25,2 %) | 28,7 / 29,0 / **29,9** | **43,3 tok/s** | ~935 eff. tok/s, Needle OK | 86,9 W |
+
+*\*Nur auf **PCIe 4.0 x4** gemessen (6,85 GB/s H2D über B760-PCH). Bei **PCIe 4.0 x8** werden Qwen3.8 Flash Next und Mistral 5 Nano ca. **+25–30 % schneller** erwartet.*
+
+> **B60-Treiber-Hinweis:** Auf der Intel Arc Pro B60 `NEOReadDebugKeys=1` und `EnableRecoverablePageFaults=0` setzen — das verhindert Intel-Treiber-Hänger (`0x70000001`).
+
+### 6. Geprüfter Dauerbetrieb (Langzeittests — 0 Fehler, 0 Hänger, 0 Restarts)
+
+| GPU & Modell | Dauerbetrieb | Anfragen | Prompt- / Output-Token | Schnitt Decode / Prefill | Energie / Token | Fehler / Restarts |
+|---|---:|---:|---|---:|---:|---:|
+| **Arc Pro B70** (`Mistral 5 Nano`, `:8000`) | **27,42 h** | 5.145 | 350,94 Mio (89,0 % Cache-Hit) / 4,54 Mio | **140,3** / 4.069,8 tok/s | 1,97 J/Tok (2,49 kWh) | **0 / 0** |
+| **Arc Pro B60** (`Qwen4 35B A3B`, `:8001`) | **17,45 h** | 1.442 | 6,47 Mio (44,5 % Cache-Hit) / 481K | **111,5** / 2.294,2 tok/s | 1,37 J/Tok (0,18 kWh) | **0 / 0** |
+
+*Auf der B70 erreichte der Experten-Pool **92,50 % VRAM-Trefferquote** (285,2 TB gestreamt). Auf der B60 lief das KV-Tiering (`758×` Resize, `32×` Spill, `33×` RAM-Park, `34×` SSD-Park, `9×` Resume, `2×` Wake) parallel zu Desktop und BERT `:8002` komplett fehlerfrei.*
+
+### 7. Geprüfte Qualität & Korrektheit
 
 | Prüfreihe | Mistral 5 Nano | Qwen3.8 Flash Next | Qwen4 35B A3B | Anforderung |
 |---|---:|---:|---:|---|
@@ -199,15 +224,12 @@ Vollständige direkte `ikarus-server`-Startkonfigurationen für alle drei Modell
 
 ---
 
-<a id="bekannte-alpha-grenzen"></a>
-## Bekannte Alpha-Grenzen (`v0.1.0-alpha`)
+<a id="bekannte-grenzen"></a>
+## Bekannte Grenzen (`v0.1.1`)
 
 - **Plattform- & Hardware-Scope:** **Nur Linux (`x86_64`)** (Windows und macOS werden nicht unterstützt und sind nicht geplant) und ausschliesslich für **Intel Arc Pro B70** und **Intel Arc Pro B60** gebaut und getestet (nur diese Karten stehen zum Testen zur Verfügung; andere GPUs werden nicht unterstützt und sind nicht geplant).
-- **Tests auf der Intel Arc Pro B60:** Noch **nicht abgeschlossen** (`v0.1.0-alpha`-Benchmarks und Vollprüfung liefen auf der **Intel Arc Pro B70 32 GB**).
-- **8 × 128K Dauerlasttest** über mehrere Stunden steht noch aus.
-- **Live-600-s-Ruheumzug auf SSD** im laufenden Dienst bei Qwen4 und Flash Next noch nicht getestet (bei Nano im Dienst sowie bei Qwen4/Flash Next bei geordnetem Stopp/Neustart geprüft).
-- **Restabstand zur B70-Roofline:** ~1,2 ms/Schritt ausserhalb der GPU-Kernelzeiten und der Sprung von 4 auf 5 Zeilen (+2,4 ms) bei Qwen4 sind bekannte Optimierungsziele nach Alpha.
-- **Datenschutz SSD-Cache:** Gecachte Gespräche unter `cache/` liegen als unverschlüsselte Tokenfolgen ab (nur für den eigenen Benutzer lesbar, automatische Bereinigung nach 3 Tagen / 50 GB).
+- **Restabstand zur B70-Roofline:** ~1,2 ms/Schritt ausserhalb der GPU-Kernelzeiten und der Sprung von 4 auf 5 Zeilen (+2,4 ms) bei Qwen4 sind bekannte Optimierungsziele.
+- **Datenschutz SSD-Cache:** Gecachte Gespräche unter `cache/` (Standard: Gespräche ≥ 16K Token, automatische Bereinigung nach 24 h / 50 GB) liegen als unverschlüsselte Tokenfolgen ab (nur für den eigenen Benutzer lesbar).
 
 ---
 

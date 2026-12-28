@@ -88,6 +88,14 @@ fn main() {
     );
 }
 
+/// Ziel-GPU für AOT-Übersetzung (`IKARUS_AOT_DEVICE`: `bmg-g31` B70 Vorgabe, `bmg-g21` B60, `bmg`).
+fn aot_device() -> String {
+    println!("cargo:rerun-if-env-changed=IKARUS_AOT_DEVICE");
+    let dev = env::var("IKARUS_AOT_DEVICE").unwrap_or_else(|_| "bmg-g31".to_owned());
+    assert!(matches!(dev.as_str(), "bmg-g31" | "bmg-g21" | "bmg"), "IKARUS_AOT_DEVICE muss bmg-g31, bmg-g21 oder bmg sein, gefunden: {dev}");
+    dev
+}
+
 fn compile_and_gate(
     cl_src: &std::path::Path,
     out_dir: &std::path::Path,
@@ -96,6 +104,7 @@ fn compile_and_gate(
     kernels: &[&str],
     defines: &str,
 ) {
+    let device = aot_device();
     let out_base = out_dir.join(stem);
     let out_bin = out_dir.join(format!("{stem}.bin"));
 
@@ -105,7 +114,7 @@ fn compile_and_gate(
             "-file",
             cl_src.to_str().expect("utf8 path"),
             "-device",
-            "bmg-g31",
+            &device,
             "-output",
             out_base.to_str().expect("utf8 path"),
             "-output_no_suffix",

@@ -2,6 +2,29 @@
 
 All notable changes to **Project: Ikarus** are documented in this file.
 
+## `v0.1.1` — 2026-12-28 (Intel Arc Pro B60 Support & Verified Continuous Soak Tests)
+
+First post-alpha release of **Project: Ikarus** after passing multi-hour continuous soak tests on both **Intel Arc Pro B70 (32 GB)** and **Intel Arc Pro B60 (24 GB)** with zero errors, zero hangs, and zero restarts.
+
+### Added & Changed
+- **Full Intel Arc Pro B60 (24 GB, `BMG-G21`) Support:**
+  - Added `IKARUS_AOT_DEVICE` build selector (`bmg-g31` default for B70, `bmg-g21` for B60, `bmg`) across `ikarus-decode`, `ikarus-engine`, and `ikarus-prefill` (`0` register spills across all ESIMD/OpenCL kernels).
+  - Fixed Qwen4 `IKARUS_W8=0` path (`a16` in `mm_any` routed via `mm_packed_f16`), enabling 100% VRAM-resident Qwen4 35B A3B on 24 GB B60 alongside desktop + BERT.
+  - Added [`B60_BENCHMARKS.md`](B60_BENCHMARKS.md) with measured B60 roofline (`435.3 GB/s` read-only median = `96.7%` of `456 GB/s` spec) and all three model benchmarks:
+    - **Qwen4 35B A3B:** `94.8 tok/s` (B1 Python), `141.3 tok/s` (B4), 124.8 W.
+    - **Qwen3.8 Flash Next**\* (8 CPU workers): `40.9 tok/s` (B1 Python), `56.8 tok/s` (B4), 99.6 W.
+    - **Mistral 5 Nano 95B**\* (8 CPU workers): `29.9 tok/s` (B1 Python), `43.3 tok/s` (B4), 86.9 W.
+    - *\*Measured on **PCIe 4.0 x4** only; expected **~25–30% faster** on **PCIe 4.0 x8**.*
+  - Documented B60 driver stability switch: `NEOReadDebugKeys=1` + `EnableRecoverablePageFaults=0` (prevents `0x70000001` GPU hangs).
+- **Verified Continuous Stability (0 Errors, 0 Hangs, 0 Restarts):**
+  - **Arc Pro B70 (`:8000`, Mistral 5 Nano):** **27.42 h** continuous, 5,145 requests, 350.94M prompt tokens (89.0% prefix hit), 4.54M output tokens, **140.3 tok/s** avg decode / **4,069.8 tok/s** avg prefill, **92.50%** VRAM expert hit rate (285.2 TB streamed), 1.97 J/token.
+  - **Arc Pro B60 (`:8001`, Qwen4 35B A3B):** **17.45 h** continuous, 1,442 requests, 6.47M prompt tokens, 481K output tokens, **111.5 tok/s** avg decode / **2,294.2 tok/s** avg prefill, 1.37 J/token, full KV tiering (`758×` resize, `32×` spill, `33×` RAM park, `34×` SSD disk park, `9×` resume, `2×` wake).
+- **Updated SSD KV Cache Defaults:**
+  - Added `IKARUS_KV_DISK_MIN_TOKENS` (default **`16384`**, previously fixed `4096`) so short conversations remain in VRAM/RAM instead of writing one-off files to SSD.
+  - Lowered default `IKARUS_KV_DISK_DAYS` from `3` days to **`1` day (24 h)** across `ikarus-server` and `tools/serve-*.sh`.
+
+---
+
 ## `v0.1.0-alpha` — 2026-12-26 (Unified Build `0d820c8`)
 
 First public alpha release of the clean-sheet Rust rebuild (OpenCL, ESIMD, Level Zero) built exclusively for **Intel Arc Pro B70 & B60 GPUs** (verified on **Intel Arc Pro B70 32 GB**).

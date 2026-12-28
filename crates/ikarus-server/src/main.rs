@@ -1,4 +1,4 @@
-//! Ikarus: OpenAI- und Anthropic-kompatibler HTTP/SSE-Server.
+//! Ikarus Neubau: OpenAI- und Anthropic-kompatibler HTTP/SSE-Server.
 //!
 //! Lädt das Qwen4-Modell (Option B), startet den Worker mit `Resident` und
 //! bietet gleichzeitig OpenAI (`/v1/chat/completions`, `/v1/completions`) und
@@ -262,11 +262,13 @@ fn with_disk<G: Graph>(adapter: Adapter<G>, gguf: &std::path::Path, more: &[Opti
     let number = |key: &str| text(key).map(|v| v.parse::<u64>().map_err(|_| format!("{key} requires a whole number"))).transpose();
     let Some(dir) = text("IKARUS_KV_DISK") else { return Ok(adapter) };
     let secs = std::time::Duration::from_secs;
+    // Default: SSD parking starts at 16K tokens, 24 h (1 day) retention.
     adapter.with_disk(ikarus_adapter::DiskOptions {
         dir: dir.into(),
         limit: number("IKARUS_KV_DISK_GB")?.unwrap_or(50) * 1_000_000_000,
-        age: secs(number("IKARUS_KV_DISK_DAYS")?.unwrap_or(3) * 86_400),
+        age: secs(number("IKARUS_KV_DISK_DAYS")?.unwrap_or(1) * 86_400),
         after: number("IKARUS_IDLE_SSD_S")?.map(secs),
+        min_tokens: number("IKARUS_KV_DISK_MIN_TOKENS")?.map(|v| v as usize).unwrap_or(16_384),
         tag: model_tag(gguf, more)?,
     })
 }

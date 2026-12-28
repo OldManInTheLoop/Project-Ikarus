@@ -9,7 +9,7 @@
   <a href="README.it.md">Italiano</a>
 </p>
 
-<h1 align="center">Project: Ikarus — <code>v0.1.0-alpha</code></h1>
+<h1 align="center">Project: Ikarus — <code>v0.1.1</code></h1>
 
 <p align="center">
   <strong>A from-scratch Rust LLM inference server built exclusively for Intel Arc Pro B70 &amp; B60 GPUs</strong><br>
@@ -18,12 +18,13 @@
 
 <p align="center">
   <a href="#benchmarks">Benchmarks</a> ·
+  <a href="B60_BENCHMARKS.md">Arc Pro B60</a> ·
   <a href="#why-ikarus">Why Ikarus</a> ·
   <a href="#development-timeline">Timeline</a> ·
   <a href="#architecture">Architecture</a> ·
   <a href="#quick-start">Quick Start</a> ·
   <a href="FLAGS.md">Flags &amp; Launch Configs</a> ·
-  <a href="#known-alpha-limitations">Alpha Limits</a>
+  <a href="#known-limitations">Limits</a>
 </p>
 
 ---
@@ -32,9 +33,9 @@
 
 **Project: Ikarus** is a single-binary (~69 MB) LLM inference server written in **Rust**, built **exclusively for Intel Arc Pro B70 and Intel Arc Pro B60 GPUs** (Intel Xe2 / Battlemage). All OpenCL and ESIMD compute kernels are compiled **Ahead-of-Time (AOT)** directly into the executable — zero Python runtime, zero framework overhead, zero runtime JIT warmup, and **zero re-quantization** of your GGUF model files.
 
-> **Hardware & Platform Scope:** Ikarus is **Linux (`x86_64`) only** (Windows and macOS are not supported and not planned) and targets **only Intel Arc Pro B70 and Intel Arc Pro B60 cards**, as these are the only GPUs I have available for development and testing. All `v0.1.0-alpha` benchmarks and verification runs below were measured on an **Intel Arc Pro B70 (32 GB)**. Other GPUs (NVIDIA, AMD, Apple Silicon, older Intel Arc A-series) are not supported and not planned.
+> **Hardware & Platform Scope:** Ikarus is **Linux (`x86_64`) only** (Windows and macOS are not supported and not planned) and targets **only Intel Arc Pro B70 and Intel Arc Pro B60 cards**, as these are the only GPUs I have available for development and testing. Both the **Intel Arc Pro B70 (32 GB)** and **Intel Arc Pro B60 (24 GB)** are benchmarked and verified in multi-hour continuous soak tests (27.4 h on B70, 17.5 h on B60 — zero errors). Other GPUs (NVIDIA, AMD, Apple Silicon, older Intel Arc A-series) are not supported and not planned.
 
-One unified binary (`v0.1.0-alpha`, 2026-12-26) serves three distinct model architectures — one active model at a time — over **OpenAI** and **Anthropic** APIs, including tool calling, vision, multi-token prediction (MTP), and a built-in **4-language live monitor (DE / EN / IT / FR)** with zero external dependencies.
+One unified binary (`v0.1.1`, 2026-12-28) serves three distinct model architectures — one active model at a time — over **OpenAI** and **Anthropic** APIs, including tool calling, vision, multi-token prediction (MTP), and a built-in **4-language live monitor (DE / EN / IT / FR)** with zero external dependencies.
 
 <p align="center">
   <img src="assets/monitor-live.png" alt="Ikarus live local API monitor running Mistral 5 Nano on Intel Arc Pro B70" width="100%"><br>
@@ -82,7 +83,7 @@ All throughput numbers are client-side medians measured on an **Intel Arc Pro B7
 
 | Component | Verified Benchmark Configuration |
 |---|---|
-| **GPUs** | Intel Arc Pro B70 (32 GB GDDR6, Xe2 / Battlemage G31, PCI `8086:e223`, 230 W — benchmarked) + Intel Arc Pro B60 (Xe2 / Battlemage G21, PCI `8086:e211` — installed, testing in progress); ReBAR + Above 4G enabled |
+| **GPUs** | Intel Arc Pro B70 (32 GB GDDR6, Xe2 / Battlemage G31, PCI `8086:e223`, 230 W — verified) + Intel Arc Pro B60 (24 GB GDDR6, Xe2 / Battlemage G21, PCI `8086:e211`, PCIe 4.0 x4 slot — verified); ReBAR + Above 4G enabled |
 | **CPU** | Intel Core i7-14700F (20 cores / 28 threads) |
 | **System RAM** | 128 GB DDR4 (123 GiB usable) |
 | **Motherboard** | MSI B760 GAMING PLUS WIFI DDR4 (`MS-7D98`) |
@@ -131,7 +132,31 @@ Long prompts no longer freeze active chats: Ikarus preempts chunked prefills bet
 
 ![Multi-Agent Responsiveness](assets/bench-latency-responsiveness.svg)
 
-### 5. Verified Quality & Correctness
+### 5. Intel Arc Pro B60 (24 GB) Benchmarks & Roofline
+
+Native `BMG-G21` AOT build (`IKARUS_AOT_DEVICE=bmg-g21`, 0 register spills; full details and roofline in **[`B60_BENCHMARKS.md`](B60_BENCHMARKS.md)**). Measured with 4 slots, 128K context, MTP enabled, vision off, coexisting with BERT `bge-m3` + Linux desktop (~20.5 GiB free VRAM):
+- **Measured B60 GDDR6 Roofline:** `456.0 GB/s` spec · **`435.3 GB/s`** read-only median (**96.7%** of spec) · `196.61 TOPS` INT8 XMX.
+
+| Model on Arc Pro B60 (24 GB) | Cold Start | Experts in VRAM | B1 DE / EN / Python (tok/s) | B4 (4 Clients) | 32K+ Prefill & Needle | Power |
+|---|---:|---|---:|---:|---|---:|
+| **Qwen4 35B A3B** (`W4=0, W8=0`) | 4 s | 100% resident | 83.5 / 91.2 / **94.8** | **141.3 tok/s** | ~2,354 eff tok/s, Needle OK | 124.8 W |
+| **Qwen3.8 Flash Next**\* (8 CPU workers) | 16 s | 157 / 512 (30.7%) | 39.1 / 36.8 / **40.9** | **56.8 tok/s** | ~1,584 eff tok/s, Needle OK | 99.6 W |
+| **Mistral 5 Nano 95B**\* (8 CPU workers) | 17 s | 129 / 512 (25.2%) | 28.7 / 29.0 / **29.9** | **43.3 tok/s** | ~935 eff tok/s, Needle OK | 86.9 W |
+
+*\*Measured on **PCIe 4.0 x4** only (6.85 GB/s H2D via B760 PCH). On **PCIe 4.0 x8**, Qwen3.8 Flash Next and Mistral 5 Nano are expected to run **~25–30% faster**.*
+
+> **B60 Driver Stability Note:** Set `NEOReadDebugKeys=1` and `EnableRecoverablePageFaults=0` when running on the Intel Arc Pro B60 to prevent Intel GPU driver hangs (`0x70000001`).
+
+### 6. Verified Continuous Stability (Soak Tests — 0 Errors, 0 Hangs, 0 Restarts)
+
+| GPU & Model | Continuous Uptime | Requests | Prompt / Output Tokens | Avg Decode / Prefill | Energy / Token | Errors / Restarts |
+|---|---:|---:|---|---:|---:|---:|
+| **Arc Pro B70** (`Mistral 5 Nano`, `:8000`) | **27.42 h** | 5,145 | 350.94M (89.0% cache hit) / 4.54M | **140.3** / 4,069.8 tok/s | 1.97 J/tok (2.49 kWh) | **0 / 0** |
+| **Arc Pro B60** (`Qwen4 35B A3B`, `:8001`) | **17.45 h** | 1,442 | 6.47M (44.5% cache hit) / 481K | **111.5** / 2,294.2 tok/s | 1.37 J/tok (0.18 kWh) | **0 / 0** |
+
+*On B70, the dynamic expert pool achieved a **92.50% VRAM hit rate** (285.2 TB streamed). On B60 (with `EnableRecoverablePageFaults=0`, desktop + BERT `:8002` active), KV tiering executed `758×` resize, `32×` spill, `33×` RAM park, `34×` SSD disk park, `9×` resume, and `2×` wake without a single error.*
+
+### 7. Verified Quality & Correctness
 
 | Verification Suite | Mistral 5 Nano | Qwen3.8 Flash Next | Qwen4 35B A3B | Requirement |
 |---|---:|---:|---:|---|
@@ -215,17 +240,12 @@ Complete direct `ikarus-server` launch configurations for all three models + ful
 
 ---
 
-<a id="known-alpha-limitations"></a>
-## Known Alpha Limitations (`v0.1.0-alpha`)
-
-This is an honest alpha release — here is what has **not** been tested yet:
+<a id="known-limitations"></a>
+## Known Limitations (`v0.1.1`)
 
 - **Platform & hardware scope:** **Linux (`x86_64`) only** (Windows and macOS are not supported and not planned) and built/tested exclusively for **Intel Arc Pro B70** and **Intel Arc Pro B60** GPUs (I only have these cards available for testing; other GPUs are not supported and not planned).
-- **Intel Arc Pro B60 testing:** Testing on the **Intel Arc Pro B60** is not yet complete (`v0.1.0-alpha` benchmarks and full verification were run on the **Intel Arc Pro B70 32 GB**).
-- **8 × 128K simultaneous soak test** under prolonged multi-hour load.
-- **Live 600 s idle SSD migration** inside the running service for Qwen4 and Flash Next (verified for Nano in-service and for Qwen4/Flash Next on graceful stop/restart).
 - **Remaining decode-step overhead:** ~1.2 ms/step outside GPU kernel times and the 4→5 row latency step (+2.4 ms) on Qwen4 are identified targets for closing the remaining gap to the B70 roofline.
-- **Privacy note on SSD session cache:** Cached conversations in `cache/` are stored as unencrypted token sequences readable only by the owning OS user (auto-pruned after 3 days / 50 GB cap).
+- **Privacy note on SSD session cache:** Cached conversations in `cache/` (default: conversations ≥ 16K tokens, auto-pruned after 24 h / 50 GB cap) are stored as unencrypted token sequences readable only by the owning OS user.
 
 ---
 

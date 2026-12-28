@@ -29,7 +29,8 @@ def IKARUS_IDLE_RAM_S 60
 def IKARUS_KV_DISK "$(dirname "$model")/cache"
 def IKARUS_IDLE_SSD_S 600
 def IKARUS_KV_DISK_GB 50
-def IKARUS_KV_DISK_DAYS 3
+def IKARUS_KV_DISK_DAYS 1
+def IKARUS_KV_DISK_MIN_TOKENS 16384
 proj=${MMPROJ-$(dirname "$model")/mmproj-Qwen4-35B-A3B-BF16.gguf}
 vision=(); [ -n "$proj" ] && [ -e "$proj" ] && vision=(--mmproj "$proj")
 fix=${LANGFIX-}   # optional Qwen4 GPU language filter (set LANGFIX=/path/to/qwen4-langfix-v4.lfx)

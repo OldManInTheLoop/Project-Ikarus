@@ -2,7 +2,7 @@
 //! Datei und gibt seinen Slot frei. Beim geordneten Beenden folgen alle übrigen, so überstehen Gespräche einen Neustart.
 //! Passt ein Gespräch zu einer neuen Anfrage, kommt es als ruhendes Gespräch in einen freien Slot zurück, und die Zulassung
 //! geht ihren gewohnten Weg. Die Datei bleibt, bis eine neuere Fassung fertig ist, damit ein Absturz höchstens das Neue kostet
-//!. Geschrieben wird in kleinen Stücken und nur, wenn der Server nichts zu rechnen hat.
+//! (Entscheid Markus, 25.12.2026). Geschrieben wird in kleinen Stücken und nur, wenn der Server nichts zu rechnen hat.
 //!
 //! Die Dateien enthalten den Gesprächstext als Tokenfolge, unverschlüsselt. Ordner und Dateien liest nur der eigene Benutzer.
 //! Aufbau: Kennung, Länge und Prüfsumme des Kopfes, Kopf, Zustand, Zustand der Marke, Prüfsumme der Zustände.
@@ -13,7 +13,7 @@ use std::{fs, io::{Read, Write}, path::{Path, PathBuf}, time::{Duration, SystemT
 const SLICE: usize = 16 << 20;
 /// Ab so vielen Token mehr lohnt sich das Holen.
 const GAIN: usize = 1024;
-/// Wie bei `Rest`: Kürzere Gespräche sind schnell neu gerechnet.
+/// Mindestlänge fürs SSD-Parken, wenn keine höhere Schwelle vorgegeben ist.
 const FLOOR: usize = 4096;
 const MAGIC: &[u8; 8] = b"IKARKV01";
 
@@ -25,6 +25,8 @@ pub struct DiskOptions {
     pub age: Duration,
     /// So lange ruht ein Gespräch im RAM, bevor es auf die SSD geht. `None`: erst beim Beenden.
     pub after: Option<Duration>,
+    /// Mindestlänge in Token, ab der ein Gespräch auf die SSD geht (Standard: 16K).
+    pub min_tokens: usize,
     /// Modell und Dateien, zu denen die Gespräche gehören.
     pub tag: String,
 }
@@ -60,6 +62,10 @@ pub(super) struct Disk<I> {
 impl<I> Disk<I> {
     pub(super) fn new(slots: usize) -> Self {
         Self { opt: None, _lock: None, entries: vec![], want: None, paused: false, off: false, since: vec![None; slots], parked: None, serial: 0, out: 0, back: 0 }
+    }
+    /// Mindestlänge fürs SSD-Parken (nie unter `FLOOR`).
+    pub(super) fn floor(&self) -> usize {
+        self.opt.as_ref().map_or(FLOOR, |o| o.min_tokens.max(FLOOR))
     }
     pub(super) fn begin(&mut self) {
         (self.paused, self.want) = (false, None);
@@ -302,9 +308,10 @@ impl<G: Graph> Adapter<G> {
     /// Schickt weiter, was lange genug im RAM ruht. Liefert die Zeit bis zum nächsten Mal.
     pub(super) fn retire_idle(&mut self, now: Timestamp) -> Option<Timestamp> {
         let after = self.kv.disk.opt.as_ref().filter(|_| !self.kv.disk.off)?.after?.as_nanos() as Timestamp;
+        let floor = self.kv.disk.floor();
         let mut next: Option<Timestamp> = None;
         for i in 0..self.kv.slots.len() {
-            if self.kv.rest.away[i].is_none() || self.kv.slots[i].lease.is_some() { self.kv.disk.since[i] = None; continue; }
+            if self.kv.rest.away[i].is_none() || self.kv.slots[i].lease.is_some() || self.kv.slots[i].ids.len() <= floor { self.kv.disk.since[i] = None; continue; }
             let since = *self.kv.disk.since[i].get_or_insert(now);
             let mut left = after.saturating_sub(now.saturating_sub(since));
             if left == 0 {
@@ -322,8 +329,9 @@ impl<G: Graph> Adapter<G> {
         Some(next.map_or(left, |n| n.min(left)))
     }
     fn retire_parked(&mut self) {
+        let floor = self.kv.disk.floor();
         for (ids, salt, bytes, image) in self.kv.park.take_parked() {
-            if ids.len() <= FLOOR { continue; }
+            if ids.len() <= floor { continue; }
             if let Err((ids, image, _)) = self.keep_on_disk(ids, salt, image, None) { self.kv.park.put_parked(ids, salt, bytes, image); }
         }
     }
@@ -392,7 +400,8 @@ impl<G: Graph> Adapter<G> {
         if self.kv.disk.opt.is_none() || self.kv.disk.off || self.exec.failure.is_some() { return; }
         let end = Instant::now() + limit;
         let before = self.kv.disk.out;
-        let mut slots: Vec<_> = (0..self.kv.slots.len()).filter(|&i| self.kv.slots[i].lease.is_none() && self.kv.slots[i].ids.len() > FLOOR && !self.in_pass(i)).collect();
+        let floor = self.kv.disk.floor();
+        let mut slots: Vec<_> = (0..self.kv.slots.len()).filter(|&i| self.kv.slots[i].lease.is_none() && self.kv.slots[i].ids.len() > floor && !self.in_pass(i)).collect();
         slots.sort_unstable_by_key(|&i| std::cmp::Reverse(self.kv.slots[i].used));
         let flush = |a: &mut Self| { while a.storing() && Instant::now() < end { a.store_some(); } };
         flush(self);
@@ -418,8 +427,9 @@ impl<G: Graph> Adapter<G> {
     /// Holt das vorgemerkte Gespräch als ruhendes in einen freien Slot. Danach fragt die Zulassung noch einmal.
     pub(super) fn recall(&mut self) -> Result<(), String> {
         let Some(at) = self.kv.disk.want.take() else { return Ok(()) };
+        let floor = self.kv.disk.floor();
         let free = (0..self.kv.slots.len()).filter(|&i| self.kv.slots[i].lease.is_none() && !self.in_pass(i))
-            .min_by_key(|&i| (self.kv.slots[i].ids.len() > FLOOR, self.kv.slots[i].used));
+            .min_by_key(|&i| (self.kv.slots[i].ids.len() > floor, self.kv.slots[i].used));
         let budget = available_ram().unwrap_or(0).saturating_sub(capacity::margin());
         let (Some(slot), true) = (free, self.kv.disk.entries[at].held.is_some() || self.kv.disk.entries[at].bytes <= budget) else {
             self.kv.disk.paused = true;

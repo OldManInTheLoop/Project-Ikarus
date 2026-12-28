@@ -232,7 +232,7 @@ pub(super) struct Folder(pub std::path::PathBuf);
 impl Folder {
     pub fn new(name: &str) -> Self { Self(std::env::temp_dir().join(format!("ikarus-kv-{}-{name}", std::process::id()))) }
     pub fn options(&self, after: Option<u64>, limit: u64) -> DiskOptions {
-        DiskOptions { dir: self.0.clone(), limit, age: std::time::Duration::from_secs(3600), after: after.map(std::time::Duration::from_millis), tag: "test".into() }
+        DiskOptions { dir: self.0.clone(), limit, age: std::time::Duration::from_secs(3600), after: after.map(std::time::Duration::from_millis), min_tokens: 4096, tag: "test".into() }
     }
     pub fn files(&self) -> Vec<std::path::PathBuf> { std::fs::read_dir(&self.0).into_iter().flatten().map(|f| f.unwrap().path()).collect() }
 }

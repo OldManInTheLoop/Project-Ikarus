@@ -1494,12 +1494,21 @@ impl<'m> Engine<'m> {
                     self.xmx.mm_w8a8_packed(&self.l, rows, self.s.x8.ptr(), self.s.x8sc.ptr(), w, out, false)?
                 } else { self.xmx.mm_w8a8(&self.l, rows, x, w, out, false)? }
             }
-        } else if a16 || self.on_xmx(rows) && self.fp32_steps & 1 == 0 {
+        } else if self.z.flash && (a16 || self.on_xmx(rows) && self.fp32_steps & 1 == 0) {
             let p = Product { ty: t.ty, w: self.w(t), x, out, n, k };
             // Mehrere Produkte lesen dasselbe x: Es wird nur einmal gepackt.
             let held = x == self.s.x.ptr() && self.x16_rows == rows;
             unsafe { self.xmx.product(&self.l, rows, p, if a16 { Input::Packed } else if held { Input::Held } else { Input::Plain })? };
             if !a16 { self.x16_rows = if x == self.s.x.ptr() { rows } else { 0 }; }
+        } else if a16 {
+            // Qwen4 mit IKARUS_W8=0: hc_update packt xn16 ins OpenCL-XMX-A-Format (nicht FlashGemm::product).
+            let w = self.w(t);
+            for at in (0..rows).step_by(PART_ROWS as usize) {
+                let (r, at) = ((rows - at).min(PART_ROWS), at as usize);
+                let out = out.wrapping_byte_add(at * n as usize * 4);
+                let x = x.wrapping_byte_add(at * k as usize * 2);
+                unsafe { self.xmx.mm_packed_f16(&self.l, r, Product { ty: t.ty, w, x, out, n, k })? };
+            }
         } else if let Some(d) = self.row_kernel(t, n, k, rows).filter(|_| self.fp32_steps & 16 == 0 && (self.z.flash || self.mode == Mode::Decode)) {
             self.launches += unsafe { d.mm(&self.l, t.ty, self.w(t), x, out, self.lut.ptr(), rows, n, k)? } - 1;
         } else { match self.mode {
@@ -2859,7 +2868,7 @@ mod tests {
     /// Nur Kopfdaten der echten Modelldatei, keine Karte. Ohne Datei übersprungen.
     #[test]
     fn unsupported_shapes_and_types_are_rejected() {
-        let p = std::path::Path::new("/path/to/models/qwen4-35b-a3b/Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf");
+        let p = std::path::Path::new("/path/to/models/Qwen4-35B-A3B/Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf");
         if !p.exists() { eprintln!("übersprungen: Modelldatei fehlt"); return; }
         let ds = ikarus_loader::Dataset::open(p).unwrap();
         let cat = ikarus_loader::catalog::Catalog::build(&ds).unwrap();
@@ -2895,7 +2904,7 @@ mod tests {
     #[ignore]
     fn synthetic_prefix_2048_exact() {
         let path = std::env::var("IKARUS_GGUF").unwrap_or_else(|_| {
-            "/path/to/models/qwen4-35b-a3b/\
+            "/path/to/models/Qwen4-35B-A3B/\
              Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
                 .into()
         });

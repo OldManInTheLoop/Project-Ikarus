@@ -1,8 +1,17 @@
+/// Ziel-GPU für AOT-Übersetzung (`IKARUS_AOT_DEVICE`: `bmg-g31` B70 Vorgabe, `bmg-g21` B60, `bmg`).
+fn aot_device() -> String {
+    println!("cargo:rerun-if-env-changed=IKARUS_AOT_DEVICE");
+    let dev = std::env::var("IKARUS_AOT_DEVICE").unwrap_or_else(|_| "bmg-g31".to_owned());
+    assert!(matches!(dev.as_str(), "bmg-g31" | "bmg-g21" | "bmg"), "IKARUS_AOT_DEVICE muss bmg-g31, bmg-g21 oder bmg sein, gefunden: {dev}");
+    dev
+}
+
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     if std::env::var_os("CARGO_FEATURE_LEVEL_ZERO").is_none() {
         return;
     }
+    let device = aot_device();
     let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
     let mut combined = String::from("#define DIRECT_POOL 1\n");
     for file in ["dense", "group", "unpack16", "xmx", "flash_experts", "gdn", "scan", "qsa"] {
@@ -18,7 +27,7 @@ fn main() {
     // Jede Übersetzung hat eigene Ausgabedateien, daher laufen alle zugleich.
     std::thread::scope(|sc| {
     for name in ["index", "topk", "dense", "gdn", "qsa", "all", "all_flash"] {
-        let out = &out;
+        let (out, device) = (&out, &device);
         sc.spawn(move || {
         let combined = name.starts_with("all");
         let path = if combined {
@@ -33,7 +42,7 @@ fn main() {
             .args([
                 "compile",
                 "-device",
-                "bmg-g31",
+                device.as_str(),
                 "-file",
                 &path,
                 "-options",

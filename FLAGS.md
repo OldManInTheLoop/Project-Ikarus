@@ -19,7 +19,8 @@ export IKARUS_IDLE_RAM_S=60
 export IKARUS_IDLE_SSD_S=600
 export IKARUS_KV_DISK=/path/to/nano/cache
 export IKARUS_KV_DISK_GB=50
-export IKARUS_KV_DISK_DAYS=3
+export IKARUS_KV_DISK_DAYS=1
+export IKARUS_KV_DISK_MIN_TOKENS=16384
 export IKARUS_CPU_WORKERS=8
 export IKARUS_EXPERT_PROFILE="$HOME/.local/state/ikarus/nano.experts"
 
@@ -48,7 +49,8 @@ export IKARUS_IDLE_RAM_S=60
 export IKARUS_IDLE_SSD_S=600
 export IKARUS_KV_DISK=/path/to/flash-next/cache
 export IKARUS_KV_DISK_GB=50
-export IKARUS_KV_DISK_DAYS=3
+export IKARUS_KV_DISK_DAYS=1
+export IKARUS_KV_DISK_MIN_TOKENS=16384
 export IKARUS_CPU_WORKERS=8,0
 export IKARUS_EXPERT_PROFILE="$HOME/.local/state/ikarus/flash-next.experts"
 
@@ -80,7 +82,8 @@ export IKARUS_IDLE_RAM_S=60
 export IKARUS_IDLE_SSD_S=600
 export IKARUS_KV_DISK=/path/to/qwen4/cache
 export IKARUS_KV_DISK_GB=50
-export IKARUS_KV_DISK_DAYS=3
+export IKARUS_KV_DISK_DAYS=1
+export IKARUS_KV_DISK_MIN_TOKENS=16384
 export IKARUS_MTP_BATCH_FALLBACK=1
 export IKARUS_MTP_ADAPTIVE=1
 export IKARUS_MTP_SKIP_SOFTMAX=1
@@ -139,7 +142,9 @@ export IKARUS_LOOP_GUARD=abort
 
 | Variable | Description | Typical Value |
 |---|---|---|
-| `IKARUS_DEVICE` | Target Intel GPU profile (`b70`). | `b70` |
+| `IKARUS_DEVICE` | Target Intel GPU profile (`b70` or `b60`). | `b70` |
+| `IKARUS_AOT_DEVICE` | Build-time AOT target (`bmg-g31` for B70, `bmg-g21` for B60, or `bmg`). | `bmg-g31` |
+| `NEOReadDebugKeys` / `EnableRecoverablePageFaults` | Intel GPU driver stability flags for **Arc Pro B60** (`NEOReadDebugKeys=1`, `EnableRecoverablePageFaults=0` prevents `0x70000001` hangs). | `1` / `0` (B60) |
 | `IKARUS_VRAM_RESERVE_MIB` | VRAM headroom reserved for runtime/driver allocations (MiB). | `512` (Nano/Flash), `1536` (Qwen4) |
 | `IKARUS_RAM_LIMIT_GB` | Total host RAM cap (GB) before evicting parked sessions to SSD or limiting growth. | `98` |
 | `IKARUS_GPU_TIMEOUT_S` | Watchdog timeout waiting on GPU steps (`0` = unlimited). | `120` |
@@ -157,7 +162,8 @@ export IKARUS_LOOP_GUARD=abort
 | `IKARUS_IDLE_SSD_S` | Seconds of inactivity in RAM before flushing to NVMe SSD. | `600` |
 | `IKARUS_KV_DISK` | Directory for restart-surviving SSD KV cache files (empty disables SSD persistence). | `<model_dir>/cache` |
 | `IKARUS_KV_DISK_GB` | Maximum SSD cache size (GB); oldest sessions evicted first. | `50` |
-| `IKARUS_KV_DISK_DAYS` | Retention period (days) for cached SSD conversations. | `3` |
+| `IKARUS_KV_DISK_DAYS` | Retention period (days) for cached SSD conversations. | `1` |
+| `IKARUS_KV_DISK_MIN_TOKENS` | Minimum conversation length (tokens) before parking to SSD (shorter sessions stay in VRAM/RAM). | `16384` |
 
 ### Hybrid Compute & Multi-Agent Scheduling
 

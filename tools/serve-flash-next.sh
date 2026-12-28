@@ -23,7 +23,8 @@ def IKARUS_IDLE_RAM_S 60
 def IKARUS_KV_DISK "$(dirname "$model")/cache"
 def IKARUS_IDLE_SSD_S 600
 def IKARUS_KV_DISK_GB 50
-def IKARUS_KV_DISK_DAYS 3
+def IKARUS_KV_DISK_DAYS 1
+def IKARUS_KV_DISK_MIN_TOKENS 16384
 def IKARUS_CPU_WORKERS 8,0
 # How often each expert is used, kept across restarts: fills the pool at start. Empty turns it off. See engine/profile.rs.
 def IKARUS_EXPERT_PROFILE "${XDG_STATE_HOME:-$HOME/.local/state}/ikarus/flash-next.experts"

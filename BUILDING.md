@@ -1,8 +1,8 @@
 # Building Project: Ikarus from Source (`BUILDING.md`)
 
-**Project: Ikarus** compiles its OpenCL and ESIMD compute kernels **Ahead-of-Time (AOT)** for Intel Xe2 (`bmg-g31`, e.g., Intel Arc Pro B70) at build time and embeds them directly into the single `ikarus-server` binary.
+**Project: Ikarus** compiles its OpenCL and ESIMD compute kernels **Ahead-of-Time (AOT)** for Intel Xe2 (`IKARUS_AOT_DEVICE=bmg-g31` default for Intel Arc Pro B70, or `IKARUS_AOT_DEVICE=bmg-g21` for Intel Arc Pro B60) at build time and embeds them directly into the single `ikarus-server` binary.
 
-> **Platform & Hardware Scope:** Ikarus is **Linux (`x86_64`) only** (Windows and macOS are not supported and not planned) and built/tested **exclusively for Intel Arc Pro B70 and Intel Arc Pro B60 GPUs** (Xe2 / Battlemage). Testing on the B60 is not yet complete; `v0.1.0-alpha` is verified on the **Intel Arc Pro B70 (32 GB)**. Other GPUs (NVIDIA, AMD, Apple Silicon, older Intel Arc A-series) are not supported and not planned.
+> **Platform & Hardware Scope:** Ikarus is **Linux (`x86_64`) only** (Windows and macOS are not supported and not planned) and built/tested **exclusively for Intel Arc Pro B70 and Intel Arc Pro B60 GPUs** (Xe2 / Battlemage). Both the **Intel Arc Pro B70 (32 GB)** and **Intel Arc Pro B60 (24 GB)** are benchmarked and verified in continuous soak tests. Other GPUs (NVIDIA, AMD, Apple Silicon, older Intel Arc A-series) are not supported and not planned.
 
 - **To build**, you need Rust (Edition 2024), Intel `ocloc`, Intel oneAPI `icpx`, and the Level Zero development headers.
 - **To run** a prebuilt release binary, you need **neither Rust nor `ocloc` nor Intel oneAPI** — a current Linux kernel (`xe` driver), Intel Compute Runtime, and `libze_loader` are enough.
@@ -13,7 +13,7 @@
 
 Verified on Linux `x86_64` with:
 - **OS & Kernel:** **Ubuntu 26.04.1 LTS** (`Resolute Raccoon`) · Linux **`7.3.0-10-generic`** (`x86_64`, in-tree `xe` DRM driver)
-- **GPUs & Driver Stack:** Intel Arc Pro B70 (32 GB, Xe2 / `bmg-g31`, PCI `8086:e223` — verified) + Intel Arc Pro B60 (Xe2 / `bmg-g21`, PCI `8086:e211` — installed, testing in progress) with **Resizable BAR (ReBAR)** and **Above 4G Decoding** enabled in BIOS
+- **GPUs & Driver Stack:** Intel Arc Pro B70 (32 GB, Xe2 / `bmg-g31`, PCI `8086:e223` — verified) + Intel Arc Pro B60 (24 GB, Xe2 / `bmg-g21`, PCI `8086:e211` — verified) with **Resizable BAR (ReBAR)** and **Above 4G Decoding** enabled in BIOS
   - `libze-intel-gpu1` / `intel-opencl-icd` / `intel-ocloc`: **`26.44.40734.8-0`**
   - `intel-igc-core-2` / `intel-igc-opencl-2`: **`2.43.9`**
   - `libze1` / `libze-dev`: **`1.28.2-2`**
@@ -63,8 +63,14 @@ ICPX=/path/to/icpx ./tools/check-build-env.sh
 **Build the release binary** (takes ~1.5–3 minutes depending on CPU):
 
 ```bash
+# Intel Arc Pro B70 (default: bmg-g31)
 cargo build --release -p ikarus-server --bin ikarus-server
+
+# Intel Arc Pro B60 (native bmg-g21 AOT)
+IKARUS_AOT_DEVICE=bmg-g21 cargo build --release -p ikarus-server --bin ikarus-server
 ```
+
+> **Intel Arc Pro B60 Runtime Stability:** When running on the B60, set `NEOReadDebugKeys=1` and `EnableRecoverablePageFaults=0` to prevent Intel GPU driver hangs (`0x70000001`). See [`B60_BENCHMARKS.md`](B60_BENCHMARKS.md) for verified B60 launch commands and benchmarks.
 
 The resulting single binary is written to:
 ```text

@@ -14,7 +14,16 @@ const NANO: &[&str] = &["nano_embed", "nano_gemv_q8", "nano_gemv_q8_2", "nano_ge
     "nano_dp_step", "nano_dp_out", "nano_attn_score", "nano_attn_out", "nano_ix_score", "nano_ix_top", "nano_route", "nano_top1", "nano_head_pack", "nano_head_high", "nano_head_high_2", "nano_head_high_3", "nano_head_high_4", "nano_head_high_5", "nano_head_high_6", "nano_head_high_7", "nano_head_high_8", "nano_head_cut", "nano_head_exact", "pre_unpack_q8", "pre_unpack_b16", "pre_norm", "pre_layernorm", "pre_pack", "pre_hc_write",
     "pre_dp_mix", "pre_dp_hist", "pre_dp_out", "pre_kv_put", "pre_ix_key", "pre_ix_score", "pre_pack_tiles"];
 
+/// Ziel-GPU für AOT-Übersetzung (`IKARUS_AOT_DEVICE`: `bmg-g31` B70 Vorgabe, `bmg-g21` B60, `bmg`).
+fn aot_device() -> String {
+    println!("cargo:rerun-if-env-changed=IKARUS_AOT_DEVICE");
+    let dev = env::var("IKARUS_AOT_DEVICE").unwrap_or_else(|_| "bmg-g31".to_owned());
+    assert!(matches!(dev.as_str(), "bmg-g31" | "bmg-g21" | "bmg"), "IKARUS_AOT_DEVICE muss bmg-g31, bmg-g21 oder bmg sein, gefunden: {dev}");
+    dev
+}
+
 fn main() {
+    let device = aot_device();
     println!("cargo:rerun-if-changed=kernels/glue.cl");
     println!("cargo:rerun-if-changed=../ikarus-kv/kernels/kv4.cl");
     println!("cargo:rerun-if-changed=src/ze_info_gate.rs");
@@ -22,7 +31,7 @@ fn main() {
     let kv = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join("../ikarus-kv/kernels/kv4.cl");
     let out0 = PathBuf::from(env::var("OUT_DIR").unwrap());
     let st = Command::new("ocloc")
-        .args(["compile", "-file", kv.to_str().unwrap(), "-device", "bmg-g31", "-output", out0.join("kv4").to_str().unwrap(),
+        .args(["compile", "-file", kv.to_str().unwrap(), "-device", &device, "-output", out0.join("kv4").to_str().unwrap(),
                "-output_no_suffix", "-options", "-cl-std=CL3.0"])
         .status().expect("ocloc fehlt");
     assert!(st.success(), "ocloc kv4.cl: {st}");
@@ -32,7 +41,7 @@ fn main() {
     for (stem, defines) in [("glue", ""), ("glue_flash", " -DFLASH_NEXT")] {
         let options = format!("-cl-std=CL3.0 -cl-mad-enable -cl-intel-greater-than-4GB-buffer-required{defines}");
         let st = Command::new("ocloc")
-            .args(["compile", "-file", src.to_str().unwrap(), "-device", "bmg-g31", "-output", out.join(stem).to_str().unwrap(),
+            .args(["compile", "-file", src.to_str().unwrap(), "-device", &device, "-output", out.join(stem).to_str().unwrap(),
                    "-output_no_suffix", "-options", &options])
             .status().expect("ocloc fehlt");
         assert!(st.success(), "ocloc glue.cl{defines}: {st}");
@@ -49,7 +58,7 @@ fn main() {
     idx_combined.push_str(&fs::read_to_string(&topk_src).unwrap());
     fs::write(out.join("index.cl"), idx_combined).unwrap();
     let st = Command::new("ocloc")
-        .args(["compile", "-file", out.join("index.cl").to_str().unwrap(), "-device", "bmg-g31",
+        .args(["compile", "-file", out.join("index.cl").to_str().unwrap(), "-device", &device,
                "-output", out.join("index").to_str().unwrap(), "-output_no_suffix",
                "-options", "-cl-std=CL3.0 -cl-mad-enable -cl-intel-greater-than-4GB-buffer-required"])
         .status().expect("ocloc fehlt");
@@ -62,7 +71,7 @@ fn main() {
     }
     fs::write(out.join("nano.cl"), nano).unwrap();
     let builds = [("nano_i4", " -DKV_I4"), ("nano_f32", "")].map(|(stem, more)| {
-        Command::new("ocloc").args(["compile", "-file", out.join("nano.cl").to_str().unwrap(), "-device", "bmg-g31", "-output", out.join(stem).to_str().unwrap(),
+        Command::new("ocloc").args(["compile", "-file", out.join("nano.cl").to_str().unwrap(), "-device", &device, "-output", out.join(stem).to_str().unwrap(),
             "-output_no_suffix", "-options", &format!("-cl-std=CL3.0 -cl-mad-enable -cl-intel-greater-than-4GB-buffer-required{more}")]).spawn().expect("ocloc fehlt")
     });
     for mut b in builds { let st = b.wait().unwrap(); assert!(st.success(), "ocloc nano.cl: {st}"); }
