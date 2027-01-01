@@ -109,7 +109,7 @@ Measured on **Intel Arc Pro B70 (32 GB)** with `vh_int4_fp16` KV (`IKV4VH02`, Qw
 | **Mistral 5 Nano 95B** (`MTP K=3`, `Index INT8`) | **264 / 512** | **294.8** | **176.2** | **148.0** | **125.3** | **141.0** | 5,070 / 4,968 tok/s | **265.6 tok/s** |
 | **Qwen3.8-Flash-Next** (`MTP K=3`, `VH-INT4`) | **301 / 512** | **207.4** | **114.4** | **119.0** | **97.4** | **89.8** | 3,803 / 4,277 tok/s | **185.3 tok/s** |
 
-### 2. Baseline Output & Prefill Throughput (`v0.1.0`, 1 Client vs. 8 Concurrent Clients)
+### 2. Output & Prefill Throughput Overview (`v0.1.2`, Build `8aa1eba`)
 
 ![Ikarus v0.1.0-alpha Output Throughput on Intel Arc Pro B70](assets/bench-throughput.svg)
 

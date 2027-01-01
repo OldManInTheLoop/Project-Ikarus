@@ -100,7 +100,7 @@ Toutes les mesures sont des médianes côté client sur **Intel Arc Pro B70 (32 
 |---|---|---|
 | [![Qwen4-35B-A3B B70](assets/card-b70-qwen4.png)](assets/card-b70-qwen4.png) | [![Mistral 5 Nano 95B B70](assets/card-b70-nano.png)](assets/card-b70-nano.png) | [![Qwen3.8-Flash-Next B70](assets/card-b70-flash.png)](assets/card-b70-flash.png) |
 
-### 2. Débit de sortie & d'entrée (`v0.1.0`, 1 client vs 8 clients simultanés)
+### 2. Aperçu du débit de sortie & d'entrée (`v0.1.2`, build `8aa1eba`)
 
 ![Débit de sortie Ikarus v0.1.0-alpha sur Intel Arc Pro B70](assets/bench-throughput.svg)
 
