@@ -111,7 +111,9 @@ Measured on **Intel Arc Pro B70 (32 GB)** with `vh_int4_fp16` KV (`IKV4VH02`, Qw
 
 ### 2. Output & Prefill Throughput Overview (`v0.1.2`, Build `8aa1eba`)
 
-![Ikarus v0.1.0-alpha Output Throughput on Intel Arc Pro B70](assets/bench-throughput.svg)
+![Project: Ikarus v0.1.2 Output Throughput on Intel Arc Pro B70](assets/bench-throughput.svg)
+
+*128K Prefill & 8-client batch reference (`v0.1.0` baseline):*
 
 | Metric (Median, tok/s) | Mistral 5 Nano (128K) | Qwen3.8 Flash Next (128K) | Qwen4 35B A3B (256K) |
 |---|---:|---:|---:|
@@ -121,7 +123,7 @@ Measured on **Intel Arc Pro B70 (32 GB)** with `vh_int4_fp16` KV (`IKV4VH02`, Qw
 | **Decode — 1 Client after 32K prompt** | 126 | 85 | 162 |
 | **Decode — 8 Clients aggregate** | **221** | **194** | **406** |
 
-### 2. Established System Roofline (Intel Arc Pro B70 · 32 GB)
+### 3. Established System Roofline (Intel Arc Pro B70 · 32 GB)
 
 Instead of marketing claims, Ikarus is measured against the physical limits of the **Intel Arc Pro B70** (`bmg-g31`, 608 GB/s GDDR6 spec, 183.5 TFLOPS FP16 / 366.9 TOPS INT8 DPAS). At an effective GEMV bandwidth of **556 GB/s** (91.4% of nominal peak; Ikarus's `Q6_K` LM-head kernel reaches **576 GB/s**, or 94.7% of peak), the ridge point sits at **~660 INT8 ops/byte** — making decode strictly memory-bandwidth-bound.
 
@@ -136,17 +138,17 @@ Instead of marketing claims, Ikarus is measured against the physical limits of t
 
 *Model assumptions: single read per active matrix (1,467.5 MB shared dense + 566.2 MB 8/256 routed experts + 425.6 MB head/HC + 125.8 MB GDN FP32 state + KV/index), excluding activation traffic, PLE I/O, sampling, and host sync. With MTP (K=6), Ikarus surpasses the single-client RAW bandwidth ceiling on Python (`237 tok/s`) and delivers `349` / `406 tok/s` end-to-end over Port 8000 at 4 / 8 concurrent clients.*
 
-### 3. Qwen4 260K-Token Prefill Optimization
+### 4. Qwen4 260K-Token Prefill Optimization
 
 ![Qwen4 260K-Token Prefill Progression](assets/bench-qwen4-prefill-260k.svg)
 
-### 4. Multi-Agent Responsiveness Under Load
+### 5. Multi-Agent Responsiveness Under Load
 
 Long prompts no longer freeze active chats: Ikarus preempts chunked prefills between layers so active decode streams continue smoothly. Parallel subagents sharing a system prompt and tool schema share a single prefill pass.
 
 ![Multi-Agent Responsiveness](assets/bench-latency-responsiveness.svg)
 
-### 5. Intel Arc Pro B60 (24 GB) Benchmarks & Roofline
+### 6. Intel Arc Pro B60 (24 GB) Benchmarks & Roofline
 
 Native `BMG-G21` AOT build (`IKARUS_AOT_DEVICE=bmg-g21`, 0 register spills; full details and roofline in **[`B60_BENCHMARKS.md`](B60_BENCHMARKS.md)**). Measured with 4 slots, 128K context, MTP enabled, vision off, coexisting with BERT `bge-m3` + Linux desktop (~20.5 GiB free VRAM):
 - **Measured B60 GDDR6 Roofline:** `456.0 GB/s` spec · **`435.3 GB/s`** read-only median (**96.7%** of spec) · `196.61 TOPS` INT8 XMX.
@@ -161,7 +163,7 @@ Native `BMG-G21` AOT build (`IKARUS_AOT_DEVICE=bmg-g21`, 0 register spills; full
 
 > **B60 Driver Stability Note:** Set `NEOReadDebugKeys=1` and `EnableRecoverablePageFaults=0` when running on the Intel Arc Pro B60 to prevent Intel GPU driver hangs (`0x70000001`).
 
-### 6. Verified Continuous Stability (Soak Tests — 0 Errors, 0 Hangs, 0 Restarts)
+### 7. Verified Continuous Stability (Soak Tests — 0 Errors, 0 Hangs, 0 Restarts)
 
 | GPU & Model | Continuous Uptime | Requests | Prompt / Output Tokens | Avg Decode / Prefill | Energy / Token | Errors / Restarts |
 |---|---:|---:|---|---:|---:|---:|
@@ -170,7 +172,7 @@ Native `BMG-G21` AOT build (`IKARUS_AOT_DEVICE=bmg-g21`, 0 register spills; full
 
 *On B70, the dynamic expert pool achieved a **92.50% VRAM hit rate** (285.2 TB streamed). On B60 (with `EnableRecoverablePageFaults=0`, desktop + BERT `:8002` active), KV tiering executed `758×` resize, `32×` spill, `33×` RAM park, `34×` SSD disk park, `9×` resume, and `2×` wake without a single error.*
 
-### 7. Verified Quality & Correctness
+### 8. Verified Quality & Correctness
 
 | Verification Suite | Mistral 5 Nano | Qwen3.8 Flash Next | Qwen4 35B A3B | Requirement |
 |---|---:|---:|---:|---|

@@ -102,7 +102,7 @@ Tutte le misure sono mediane lato client su **Intel Arc Pro B70 (32 GB, 230 W)**
 
 ### 2. Panoramica throughput di output e input (`v0.1.2`, build `8aa1eba`)
 
-![Throughput Ikarus v0.1.0-alpha su Intel Arc Pro B70](assets/bench-throughput.svg)
+![Throughput Project: Ikarus v0.1.2 su Intel Arc Pro B70](assets/bench-throughput.svg)
 
 | Metrica (Mediana, tok/s) | Mistral 5 Nano (128K) | Qwen3.8 Flash Next (128K) | Qwen4 35B A3B (256K) |
 |---|---:|---:|---:|
@@ -112,21 +112,21 @@ Tutte le misure sono mediane lato client su **Intel Arc Pro B70 (32 GB, 230 W)**
 | **Decode — 1 client dopo prompt 32K** | 126 | 85 | 162 |
 | **Decode — 8 client aggregati** | **221** | **194** | **406** |
 
-### 2. Roofline di sistema stabilita (Intel Arc Pro B70 · 32 GB)
+### 3. Roofline di sistema stabilita (Intel Arc Pro B70 · 32 GB)
 
 Invece di promesse di marketing, Ikarus è misurato contro i limiti fisici della **Intel Arc Pro B70** (`bmg-g31`, 608 GB/s GDDR6 nominali, 183,5 TFLOPS FP16 / 366,9 TOPS INT8 DPAS). Con una banda GEMV effettiva di **556 GB/s** (91,4% del picco; il kernel LM head `Q6_K` di Ikarus raggiunge **576 GB/s**, pari al 94,7% del picco), il ridge point è a **~660 ops INT8/byte** — il decode è strettamente limitato dalla banda di memoria.
 
 ![Roofline di sistema Intel Arc Pro B70](assets/bench-roofline-b70.svg)
 
-### 3. Ottimizzazione Prefill 260K su Qwen4
+### 4. Ottimizzazione Prefill 260K su Qwen4
 
 ![Progressione Prefill 260K Qwen4](assets/bench-qwen4-prefill-260k.svg)
 
-### 4. Reattività multi-agente sotto carico
+### 5. Reattività multi-agente sotto carico
 
 ![Reattività multi-agente](assets/bench-latency-responsiveness.svg)
 
-### 5. Intel Arc Pro B60 (24 GB) & Stabilità continua (27,4 h B70 / 17,5 h B60)
+### 6. Intel Arc Pro B60 (24 GB) & Stabilità continua (27,4 h B70 / 17,5 h B60)
 
 - **Benchmark & roofline B60 ([`B60_BENCHMARKS.md`](B60_BENCHMARKS.md)):** build AOT nativa `IKARUS_AOT_DEVICE=bmg-g21`, GDDR6 misurata a **435,3 GB/s** (96,7% di 456 GB/s):
   - **Qwen4 35B A3B** (100% VRAM): **94,8 tok/s** (B1 Python) · **141,3 tok/s** (B4) · 124,8 W
@@ -138,7 +138,7 @@ Invece di promesse di marketing, Ikarus è misurato contro i limiti fisici della
   - **B70 (`Mistral 5 Nano`, `:8000`):** **27,42 h** continue, 5.145 richieste, 350,94 M token prompt (89,0% cache hit), 4,54 M token output, media **140,3 tok/s**, 1,97 J/token.
   - **B60 (`Qwen4 35B A3B`, `:8001`):** **17,45 h** continue, 1.442 richieste, 6,47 M token prompt, 481 K token output, media **111,5 tok/s**, 1,37 J/token, KV-tiering completo (`32×` spill, `33×` RAM park, `34×` SSD park) senza errori.
 
-### 6. Qualità & Correttezza verificate
+### 7. Qualità & Correttezza verificate
 
 | Suite di verifica | Mistral 5 Nano | Qwen3.8 Flash Next | Qwen4 35B A3B | Requisito |
 |---|---:|---:|---:|---|

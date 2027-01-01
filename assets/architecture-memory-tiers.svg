@@ -45,7 +45,7 @@
   <text x="450" y="110" fill="#fef3c7" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="13" font-weight="700" text-anchor="middle">Tier 2 · Pinned Host RAM</text>
 
   <rect x="342" y="136" width="216" height="66" rx="8" fill="#1e293b" stroke="#334155"/>
-  <text x="450" y="157" fill="#fbbf24" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12.5" font-weight="700" text-anchor="middle">Full MoE Expert Pool + 8 CPU Workers</text>
+  <text x="450" y="157" fill="#fbbf24" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12.5" font-weight="700" text-anchor="middle">Full MoE Expert Pool + 4–8 CPU Workers</text>
   <text x="450" y="175" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" text-anchor="middle">PCIe copy-engine + CPU offload</text>
   <text x="450" y="191" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" text-anchor="middle">Nano +13% · Flash +5% in 8-batch</text>
 
@@ -67,7 +67,7 @@
   <rect x="632" y="216" width="216" height="70" rx="8" fill="#1e293b" stroke="#334155"/>
   <text x="740" y="237" fill="#34d399" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12.5" font-weight="700" text-anchor="middle">Persistent KV Cache (cache/)</text>
   <text x="740" y="255" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" text-anchor="middle">Flush at 600 s idle or SIGTERM</text>
-  <text x="740" y="271" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" text-anchor="middle">Restore: 41–103 ms · 50 GB / 3 d</text>
+  <text x="740" y="271" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" text-anchor="middle">Restore: 41–103 ms · 50 GB / 24 h</text>
 
   <!-- Arrows -->
   <line x1="326" y1="168" x2="288" y2="168" stroke="#fbbf24" stroke-width="2" marker-end="url(#arrowAmber)"/>

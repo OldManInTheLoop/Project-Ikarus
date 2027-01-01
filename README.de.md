@@ -110,7 +110,9 @@ Gemessen auf **Intel Arc Pro B70 (32 GB)** mit `vh_int4_fp16`-KV (`IKV4VH02`, Qw
 
 ### 2. Ausgabe- & Eingabetempo im Überblick (`v0.1.2`, Bau `8aa1eba`)
 
-![Ikarus v0.1.0-alpha Ausgabetempo auf Intel Arc Pro B70](assets/bench-throughput.svg)
+![Project: Ikarus v0.1.2 Ausgabetempo auf Intel Arc Pro B70](assets/bench-throughput.svg)
+
+*128K-Prefill- & 8-Client-Batch-Referenz (`v0.1.0`-Basis):*
 
 | Kennzahl (Median, tok/s) | Mistral 5 Nano (128K) | Qwen3.8 Flash Next (128K) | Qwen4 35B A3B (256K) |
 |---|---:|---:|---:|
@@ -120,7 +122,7 @@ Gemessen auf **Intel Arc Pro B70 (32 GB)** mit `vh_int4_fp16`-KV (`IKV4VH02`, Qw
 | **Decode — 1 Client nach 32K Prompt** | 126 | 85 | 162 |
 | **Decode — 8 Clients zusammen** | **221** | **194** | **406** |
 
-### 2. Ermittelte System-Roofline (Intel Arc Pro B70 · 32 GB)
+### 3. Ermittelte System-Roofline (Intel Arc Pro B70 · 32 GB)
 
 Statt Marketing-Versprechen messen wir Ikarus gegen die physikalischen Grenzen der **Intel Arc Pro B70** (`bmg-g31`, 608 GB/s GDDR6-Spec, 183,5 TFLOPS FP16 / 366,9 TOPS INT8 DPAS). Bei einer effektiven GEMV-Bandbreite von **556 GB/s** (91,4 % vom Peak; der `Q6_K`-LM-Head-Kernel von Ikarus erreicht **576 GB/s** bzw. 94,7 % vom Spec-Peak) liegt der Ridge Point bei **~660 INT8 Ops/Byte** — der Decode ist damit strikt speicherbandbreitenbegrenzt.
 
@@ -135,17 +137,17 @@ Statt Marketing-Versprechen messen wir Ikarus gegen die physikalischen Grenzen d
 
 *Modellannahmen: einmaliges Lesen je aktiver Matrix (1.467,5 MB dichte Gewichte + 566,2 MB 8/256 Experten + 425,6 MB Head/HC + 125,8 MB GDN-FP32-Zustand + KV/Index), ohne Aktivierungsverkehr, PLE-I/O, Sampling und Host-Sync. Mit MTP (K=6) übertrifft Ikarus bei Python das 1-Client-RAW-Bandbreitenlimit (`237 tok/s`) und liefert über Port 8000 `349` / `406 tok/s` bei 4 / 8 gleichzeitigen Clients.*
 
-### 3. Qwen4 260K-Token-Prefill-Optimierung
+### 4. Qwen4 260K-Token-Prefill-Optimierung
 
 ![Qwen4 260K-Token Prefill Verlauf](assets/bench-qwen4-prefill-260k.svg)
 
-### 4. Multi-Agenten-Reaktionszeit unter Last
+### 5. Multi-Agenten-Reaktionszeit unter Last
 
 Lange Prompts frieren laufende Chats nicht ein: Ikarus unterbricht gestückelte Prefills zwischen den Schichten für laufende Decode-Anfragen. Parallel startende Subagenten mit demselben Systemprompt und Werkzeug-Schema teilen sich einen einzigen Prefill-Durchlauf.
 
 ![Multi-Agenten Reaktionszeit](assets/bench-latency-responsiveness.svg)
 
-### 5. Intel Arc Pro B60 (24 GB) Benchmarks & Roofline
+### 6. Intel Arc Pro B60 (24 GB) Benchmarks & Roofline
 
 Nativer `BMG-G21`-AOT-Build (`IKARUS_AOT_DEVICE=bmg-g21`, 0 Register-Spills; vollständige Details in **[`B60_BENCHMARKS.md`](B60_BENCHMARKS.md)**). Gemessen mit 4 Slots, 128K Kontext, MTP aktiv, Vision aus, parallel zu BERT `bge-m3` + Linux-Desktop (~20,5 GiB freies VRAM):
 - **Gemessene B60-GDDR6-Roofline:** `456,0 GB/s` Spec · **`435,3 GB/s`** Read-Only-Median (**96,7 %** der Spec) · `196,61 TOPS` INT8 XMX.
@@ -160,7 +162,7 @@ Nativer `BMG-G21`-AOT-Build (`IKARUS_AOT_DEVICE=bmg-g21`, 0 Register-Spills; vol
 
 > **B60-Treiber-Hinweis:** Auf der Intel Arc Pro B60 `NEOReadDebugKeys=1` und `EnableRecoverablePageFaults=0` setzen — das verhindert Intel-Treiber-Hänger (`0x70000001`).
 
-### 6. Geprüfter Dauerbetrieb (Langzeittests — 0 Fehler, 0 Hänger, 0 Restarts)
+### 7. Geprüfter Dauerbetrieb (Langzeittests — 0 Fehler, 0 Hänger, 0 Restarts)
 
 | GPU & Modell | Dauerbetrieb | Anfragen | Prompt- / Output-Token | Schnitt Decode / Prefill | Energie / Token | Fehler / Restarts |
 |---|---:|---:|---|---:|---:|---:|
@@ -169,7 +171,7 @@ Nativer `BMG-G21`-AOT-Build (`IKARUS_AOT_DEVICE=bmg-g21`, 0 Register-Spills; vol
 
 *Auf der B70 erreichte der Experten-Pool **92,50 % VRAM-Trefferquote** (285,2 TB gestreamt). Auf der B60 lief das KV-Tiering (`758×` Resize, `32×` Spill, `33×` RAM-Park, `34×` SSD-Park, `9×` Resume, `2×` Wake) parallel zu Desktop und BERT `:8002` komplett fehlerfrei.*
 
-### 7. Geprüfte Qualität & Korrektheit
+### 8. Geprüfte Qualität & Korrektheit
 
 | Prüfreihe | Mistral 5 Nano | Qwen3.8 Flash Next | Qwen4 35B A3B | Anforderung |
 |---|---:|---:|---:|---|
