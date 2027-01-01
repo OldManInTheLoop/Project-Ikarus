@@ -106,8 +106,10 @@ Measured on **Intel Arc Pro B70 (32 GB)** with `vh_int4_fp16` KV (`IKV4VH02`, Qw
 | Model (`v0.1.2`, B70 32 GB) | VRAM Experts | JSON Copy | Structured JSON | Coding | Conversation | Prose | Prefill (14–18K / 32–41K) | 7 Parallel Chats |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | **Qwen4-35B-A3B** (`MTP K=6`, `VH-INT4`) | **256 / 256** | **454.5** | **337.9** | **277.6** | **193.7** | **158.5** | 8,040 / 7,890 tok/s | **387.3 tok/s** |
-| **Mistral 5 Nano 95B** (`MTP K=3`, `Index INT8`) | **264 / 512** | **294.8** | **176.2** | **148.0** | **125.3** | **141.0** | 5,070 / 4,968 tok/s | **265.6 tok/s** |
+| **Mistral 5 Nano 95B** (`MTP K=3`, `Index INT8`) | **264 / 512** | **294.8** | **176.2** | **148.0**\* | **125.3**\* | **141.0**\* | 5,070 / 4,968 tok/s | **265.6 tok/s** |
 | **Qwen3.8-Flash-Next** (`MTP K=3`, `VH-INT4`) | **301 / 512** | **207.4** | **114.4** | **119.0** | **97.4** | **89.8** | 3,803 / 4,277 tok/s | **185.3 tok/s** |
+
+*\*Transparency note on Mistral 5 Nano (B70 & B60): All 3 runs each in Coding, Conversation, and Prose spent the full 1,024-token output budget in reasoning (`content_len=0`, marked `(reasoning)` on the cards).*
 
 ### 2. Output & Prefill Throughput Overview (`v0.1.2`, Build `8aa1eba`)
 
@@ -150,16 +152,21 @@ Long prompts no longer freeze active chats: Ikarus preempts chunked prefills bet
 
 ### 6. Intel Arc Pro B60 (24 GB) Benchmarks & Roofline
 
-Native `BMG-G21` AOT build (`IKARUS_AOT_DEVICE=bmg-g21`, 0 register spills; full details and roofline in **[`B60_BENCHMARKS.md`](B60_BENCHMARKS.md)**). Measured with 4 slots, 128K context, MTP enabled, vision off, coexisting with BERT `bge-m3` + Linux desktop (~20.5 GiB free VRAM):
+Native `BMG-G21` AOT build (`IKARUS_AOT_DEVICE=bmg-g21`, 0 register spills; full details, `v0.1.1` power baseline, and roofline in **[`B60_BENCHMARKS.md`](B60_BENCHMARKS.md)**).
 - **Measured B60 GDDR6 Roofline:** `456.0 GB/s` spec · **`435.3 GB/s`** read-only median (**96.7%** of spec) · `196.61 TOPS` INT8 XMX.
 
-| Model on Arc Pro B60 (24 GB) | Cold Start | Experts in VRAM | B1 DE / EN / Python (tok/s) | B4 (4 Clients) | 32K+ Prefill & Needle | Power |
-|---|---:|---|---:|---:|---|---:|
-| **Qwen4 35B A3B** (`W4=0, W8=0`) | 4 s | 100% resident | 83.5 / 91.2 / **94.8** | **141.3 tok/s** | ~2,354 eff tok/s, Needle OK | 124.8 W |
-| **Qwen3.8 Flash Next**\* (8 CPU workers) | 16 s | 157 / 512 (30.7%) | 39.1 / 36.8 / **40.9** | **56.8 tok/s** | ~1,584 eff tok/s, Needle OK | 99.6 W |
-| **Mistral 5 Nano 95B**\* (8 CPU workers) | 17 s | 129 / 512 (25.2%) | 28.7 / 29.0 / **29.9** | **43.3 tok/s** | ~935 eff tok/s, Needle OK | 86.9 W |
+| Qwen4-35B-A3B (`180 tok/s`) | Qwen3.8-Flash-Next (`93 tok/s`) | Mistral 5 Nano 95B (`41 tok/s`) |
+|---|---|---|
+| [![Qwen4-35B-A3B B60 Benchmark Card](assets/card-b60-qwen4.png)](assets/card-b60-qwen4.png) | [![Qwen3.8-Flash-Next B60 Benchmark Card](assets/card-b60-flash.png)](assets/card-b60-flash.png) | [![Mistral 5 Nano 95B B60 Benchmark Card](assets/card-b60-nano.png)](assets/card-b60-nano.png) |
 
-*\*Measured on **PCIe 4.0 x4** only (6.85 GB/s H2D via B760 PCH). On **PCIe 4.0 x8**, Qwen3.8 Flash Next and Mistral 5 Nano are expected to run **~25–30% faster**.*
+| Model (`v0.1.2`, B60 24 GB) | VRAM Experts | JSON Copy | Structured JSON | Coding | Conversation | Prose | Prefill (14–18K / 32–41K) | 4 Parallel Chats |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| **Qwen4-35B-A3B** (`W4=0, W8=0`, `VH-INT4`, `MTP K=6`) | **100% resident** | **179.7** | **137.7** | **131.6** | **100.3** | **82.1** | 2,512 / 2,499 tok/s | **131.7 tok/s** |
+| **Qwen3.8-Flash-Next**\* (`VH-INT4`, `MTP K=3`) | **162 / 512** | **93.4** | **54.7** | **48.8** | **43.3** | **43.9** | 1,495 / 1,977 tok/s | **67.9 tok/s** |
+| **Mistral 5 Nano 95B**\* (`Index INT8`, `W=8`, `MTP K=3`) | **136 / 512** | **40.6** *(peak 82.4)* | **36.7** | **36.2**\*\* | **36.6**\*\* | **34.2**\*\* | 1,511 / 1,686 tok/s | **56.2 tok/s** |
+
+*\*Measured on **PCIe 4.0 x4** only (6.85 GB/s H2D via B760 PCH). On **PCIe 4.0 x8**, Qwen3.8 Flash Next and Mistral 5 Nano are expected to run **~25–30% faster**.*  
+*\*\*On Mistral 5 Nano B60, Coding, Conversation, and Prose spent all 1,024 output tokens in reasoning (`content_len=0`); Flash Next B60 delivered visible output on 15/15 runs.*
 
 > **B60 Driver Stability Note:** Set `NEOReadDebugKeys=1` and `EnableRecoverablePageFaults=0` when running on the Intel Arc Pro B60 to prevent Intel GPU driver hangs (`0x70000001`).
 
@@ -180,6 +187,7 @@ Native `BMG-G21` AOT build (`IKARUS_AOT_DEVICE=bmg-g21`, 0 register spills; full
 | **60 Tool-Calling Tasks (8 Concurrent Clients)** | **60 / 60** | **56 / 60**\* | **58 / 60** | ≥ 55 — **Pass** |
 | **2-Stage LM Head Precision (`MARGIN = 1.50`)** | 0 / 16,000 top-64 losses | n/a | n/a | min margin `0.408` — **Pass** |
 | **Fused 260K Indexer Checksums** | n/a | n/a | **1,922 / 1,922** identical | 100% bit-exact — **Pass** |
+| **`vh_int4_fp16` KV Cache (`IKV4VH02`)** | n/a | **34 / 34** Top-1 (vs. 29/34) | **34 / 34** Top-1 (vs. 29/34) | Mean KL `−19.1%`, Max KL `−51.2%` — **Pass** |
 | **Security & Correctness Review (24 Findings)** | 24 / 24 closed | 24 / 24 closed | 24 / 24 closed | **Pass** |
 
 *\*Transparency note on Flash Next: Scored `56/60` on build `7b5bede` and `54/60` in a single run on `9dd674b` with CPU workers enabled. A 3-arm determinism test (50 tasks/arm) proved `50/50` character-identical outputs to `7b5bede` with CPU workers off — confirming zero kernel regression; the run-to-run variance comes from CPU/GPU floating-point rounding differences (`2.9e-7` median).*

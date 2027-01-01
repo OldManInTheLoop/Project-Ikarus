@@ -100,6 +100,8 @@ Toutes les mesures sont des médianes côté client sur **Intel Arc Pro B70 (32 
 |---|---|---|
 | [![Qwen4-35B-A3B B70](assets/card-b70-qwen4.png)](assets/card-b70-qwen4.png) | [![Mistral 5 Nano 95B B70](assets/card-b70-nano.png)](assets/card-b70-nano.png) | [![Qwen3.8-Flash-Next B70](assets/card-b70-flash.png)](assets/card-b70-flash.png) |
 
+*Note de transparence Mistral 5 Nano (B70 & B60) : sur Coding, Conversation et Prose, les 1 024 tokens de sortie ont été utilisés pour le raisonnement (`content_len=0`, indiqué `(reasoning)` sur les cartes).*
+
 ### 2. Aperçu du débit de sortie & d'entrée (`v0.1.2`, build `8aa1eba`)
 
 ![Débit de sortie Project: Ikarus v0.1.2 sur Intel Arc Pro B70](assets/bench-throughput.svg)
@@ -128,10 +130,15 @@ Au lieu d'arguments marketing, Ikarus est évalué face aux limites physiques de
 
 ### 6. Intel Arc Pro B60 (24 Go) & Stabilité continue (27,4 h B70 / 17,5 h B60)
 
-- **Benchmarks & roofline B60 ([`B60_BENCHMARKS.md`](B60_BENCHMARKS.md)) :** build AOT natif `IKARUS_AOT_DEVICE=bmg-g21`, GDDR6 mesurée à **435,3 Go/s** (96,7 % de 456 Go/s) :
-  - **Qwen4 35B A3B** (100 % VRAM) : **94,8 tok/s** (B1 Python) · **141,3 tok/s** (B4) · 124,8 W
-  - **Qwen3.8 Flash Next**\* (8 workers CPU) : **40,9 tok/s** (B1 Python) · **56,8 tok/s** (B4) · 99,6 W
-  - **Mistral 5 Nano 95B**\* (8 workers CPU) : **29,9 tok/s** (B1 Python) · **43,3 tok/s** (B4) · 86,9 W
+- **Cartes & benchmarks `v0.1.2` (`8aa1eba`) sur B60 ([`B60_BENCHMARKS.md`](B60_BENCHMARKS.md)) :** build AOT natif `IKARUS_AOT_DEVICE=bmg-g21`, GDDR6 mesurée à **435,3 Go/s** (96,7 % de 456 Go/s) :
+
+| Qwen4-35B-A3B (`180 tok/s`) | Qwen3.8-Flash-Next (`93 tok/s`) | Mistral 5 Nano 95B (`41 tok/s`) |
+|---|---|---|
+| [![Qwen4-35B-A3B B60](assets/card-b60-qwen4.png)](assets/card-b60-qwen4.png) | [![Qwen3.8-Flash-Next B60](assets/card-b60-flash.png)](assets/card-b60-flash.png) | [![Mistral 5 Nano 95B B60](assets/card-b60-nano.png)](assets/card-b60-nano.png) |
+
+  - **Qwen4-35B-A3B** (100 % VRAM, `VH-INT4`) : **179,7 tok/s** (JSON copy) · **131,7 tok/s** (4 chats)
+  - **Qwen3.8-Flash-Next**\* (`162/512` VRAM, `VH-INT4`) : **93,4 tok/s** (JSON copy) · **67,9 tok/s** (4 chats)
+  - **Mistral 5 Nano 95B**\* (`136/512` VRAM, `Index INT8`) : **40,6 tok/s** (pic 82,4) · **56,2 tok/s** (4 chats)
   - *\*Mesuré uniquement en **PCIe 4.0 x4** ; environ **+25–30 % plus rapide attendu en PCIe 4.0 x8**.*
   - **Stabilité pilote B60 :** utiliser `NEOReadDebugKeys=1` + `EnableRecoverablePageFaults=0` (supprime les blocages `0x70000001`).
 - **Tests d'endurance (0 erreur, 0 blocage, 0 redémarrage) :**
@@ -146,6 +153,7 @@ Au lieu d'arguments marketing, Ikarus est évalué face aux limites physiques de
 | **60 tâches d'outils (8 clients)** | **60 / 60** | **56 / 60**\* | **58 / 60** | ≥ 55 — **Validé** |
 | **Tête LM 2 étages (`MARGIN = 1,50`)** | 0 / 16 000 pertes top-64 | n/a | n/a | marge min. `0,408` — **Validé** |
 | **Sommes de contrôle Fused 260K** | n/a | n/a | **1 922 / 1 922** égales | 100 % bit-exact — **Validé** |
+| **Cache KV `vh_int4_fp16` (`IKV4VH02`)** | n/a | **34 / 34** Top-1 (vs 29/34) | **34 / 34** Top-1 (vs 29/34) | Mean KL `−19,1 %`, Max KL `−51,2 %` — **Validé** |
 | **Revue sécurité & correction (24 points)** | 24 / 24 clos | 24 / 24 clos | 24 / 24 clos | **Validé** |
 
 *\*Note de transparence Flash Next : `56/60` sur `7b5bede` et `54/60` sur un run isolé `9dd674b` avec workers CPU actifs. Un test de déterminisme à 3 bras (50 tâches/bras) a prouvé `50/50` sorties identiques au caractère près sans workers CPU (aucune régression ; variance due aux arrondis CPU/GPU, médiane `2,9e-7`).*

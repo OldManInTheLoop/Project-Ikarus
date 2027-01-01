@@ -7,15 +7,19 @@ All notable changes to **Project: Ikarus** are documented in this file.
 Major performance and memory-efficiency update on **Intel Arc Pro B70 (32 GB)**:
 
 ### Added & Changed
-- **`vh_int4_fp16` KV Cache (`IKV4VH02`, `520 B/tok`) for Qwen4 & Qwen3.8 Flash Next:** V-Hadamard transform with FP16 scales across OpenCL/ESIMD QSA kernels, enabling **301 / 512** Flash Next experts resident in B70 VRAM.
+- **`vh_int4_fp16` KV Cache (`IKV4VH02`, `520 B/tok`) for Qwen4 & Qwen3.8 Flash Next:** V-Hadamard transform with FP16 scales across OpenCL/ESIMD QSA kernels, enabling **301 / 512** Flash Next experts resident in B70 VRAM while improving KV quality (**34/34** Top-1 vs. 29/34, Mean KL **−19.1%**, Max KL **−51.2%**).
 - **`LookupChain` + `O(1)` Copy Cursor (`IKARUS_LOOKUP_CHAIN`):** Zero-VRAM prompt/context repeat lookup for Qwen4 resident and Mistral 5 Nano while preserving multi-client `draft_group` batching (`+0 MiB` VRAM).
 - **Shared GDN State Places + Vectorized INT8 Index (`IKARUS_NANO_INDEX8`) for Mistral 5 Nano:** Shared DeltaProduct/conv state places save ~576 MiB VRAM, expanding B70 resident experts to **264 / 512**; optional vectorized INT8 index keys (`uc8+vload8`) save ~142 MiB per 128K chat.
 - **Nano Single-Slot Verify `WINDOW 4 → 8` (`DP_RING=12`):** Widens single-slot verify window with chunked `nano_ix_score`, pushing warm JSON-copy throughput to **294.8 tok/s**.
 - **Leaner CPU Workers Default (`tools/serve-nano.sh`):** Lowered `IKARUS_CPU_WORKERS` default from `8` to `4` (identical B70 batch speed at half the CPU load).
-- **New `v0.1.2` (`8aa1eba`) B70 Benchmark Cards (`assets/card-b70-{qwen4,nano,flash}.png`):**
-  - **Qwen4-35B-A3B (`MTP K=6`, `256/256` VRAM):** `454.5 tok/s` JSON copy · `337.9` Structured JSON · `277.6` Coding · `193.7` Conversation · `158.5` Prose · `8,040 / 7,890 tok/s` Prefill (18K / 41K) · **`387.3 tok/s`** (7 parallel chats).
-  - **Mistral 5 Nano 95B (`MTP K=3`, `264/512` VRAM):** `294.8 tok/s` JSON copy · `176.2` Structured JSON · `148.0` Coding · `125.3` Conversation · `141.0` Prose · `5,070 / 4,968 tok/s` Prefill (14K / 32K) · **`265.6 tok/s`** (7 parallel chats).
-  - **Qwen3.8-Flash-Next (`MTP K=3`, `301/512` VRAM):** `207.4 tok/s` JSON copy · `114.4` Structured JSON · `119.0` Coding · `97.4` Conversation · `89.8` Prose · `3,803 / 4,277 tok/s` Prefill (18K / 41K) · **`185.3 tok/s`** (7 parallel chats).
+- **New `v0.1.2` (`8aa1eba`) B70 & B60 Benchmark Cards (`assets/card-{b70,b60}-{qwen4,nano,flash}.png`):**
+  - **B70 (32 GB) · Qwen4-35B-A3B (`MTP K=6`, `256/256` VRAM):** `454.5 tok/s` JSON copy · `337.9` Structured JSON · `277.6` Coding · `193.7` Conversation · `158.5` Prose · `8,040 / 7,890 tok/s` Prefill (18K / 41K) · **`387.3 tok/s`** (7 parallel chats).
+  - **B70 (32 GB) · Mistral 5 Nano 95B (`MTP K=3`, `264/512` VRAM):** `294.8 tok/s` JSON copy · `176.2` Structured JSON · `148.0`* Coding · `125.3`* Conversation · `141.0`* Prose · `5,070 / 4,968 tok/s` Prefill (14K / 32K) · **`265.6 tok/s`** (7 parallel chats).
+  - **B70 (32 GB) · Qwen3.8-Flash-Next (`MTP K=3`, `301/512` VRAM):** `207.4 tok/s` JSON copy · `114.4` Structured JSON · `119.0` Coding · `97.4` Conversation · `89.8` Prose · `3,803 / 4,277 tok/s` Prefill (18K / 41K) · **`185.3 tok/s`** (7 parallel chats).
+  - **B60 (24 GB) · Qwen4-35B-A3B (`W4=0, W8=0`, 100% VRAM):** `179.7 tok/s` JSON copy · `137.7` Structured JSON · `131.6` Coding · `100.3` Conversation · `82.1` Prose · `2,512 / 2,499 tok/s` Prefill · **`131.7 tok/s`** (4 parallel chats).
+  - **B60 (24 GB, PCIe 4.0 x4) · Qwen3.8-Flash-Next (`162/512` VRAM):** `93.4 tok/s` JSON copy · `54.7` Structured JSON · `48.8` Coding · `43.3` Conversation · `43.9` Prose · `1,495 / 1,977 tok/s` Prefill · **`67.9 tok/s`** (4 parallel chats).
+  - **B60 (24 GB, PCIe 4.0 x4) · Mistral 5 Nano 95B (`136/512` VRAM):** `40.6 tok/s` (peak `82.4`) JSON copy · `36.7` Structured JSON · `36.2`* Coding · `36.6`* Conversation · `34.2`* Prose · `1,511 / 1,686 tok/s` Prefill · **`56.2 tok/s`** (4 parallel chats).
+  - *\*Transparency note (Mistral 5 Nano, B70 & B60): Coding, Conversation, and Prose spent all 1,024 output tokens in reasoning (`content_len=0`) in 3/3 runs.*
 
 ---
 

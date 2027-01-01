@@ -1,6 +1,6 @@
 # Intel Arc Pro B60 (24 GB) — Roofline & Benchmarks
 
-Verified on **2026-12-27** with native `BMG-G21` AOT build (`IKARUS_AOT_DEVICE=bmg-g21`, commit `582897b`, 0 register spills across all ESIMD/OpenCL kernels).
+Verified with native `BMG-G21` AOT builds (`IKARUS_AOT_DEVICE=bmg-g21`, 0 register spills across all ESIMD/OpenCL kernels): **`v0.1.2` (`8aa1eba`, 2027-01-01)** and **`v0.1.1` baseline (`582897b`, 2026-12-27)**.
 
 ## 1. Test Hardware & Measured Roofline
 
@@ -36,6 +36,25 @@ Verified on **2026-12-27** with native `BMG-G21` AOT build (`IKARUS_AOT_DEVICE=b
 ---
 
 ## 2. Model Benchmarks on Arc Pro B60
+
+### 2a. Latest `v0.1.2` (`8aa1eba`, 2027-01-01) Benchmark Cards
+
+Measured with default reasoning (`temp=0`), controlled warmup, and 3-run medians over `/api/monitor` deltas (4 slots, `vh_int4_fp16` KV for Qwen4 & Flash Next, `Index INT8` + `W=8` for Nano):
+
+| Qwen4-35B-A3B (`180 tok/s`) | Qwen3.8-Flash-Next (`93 tok/s`) | Mistral 5 Nano 95B (`41 tok/s`) |
+|---|---|---|
+| [![Qwen4-35B-A3B B60 Benchmark Card](assets/card-b60-qwen4.png)](assets/card-b60-qwen4.png) | [![Qwen3.8-Flash-Next B60 Benchmark Card](assets/card-b60-flash.png)](assets/card-b60-flash.png) | [![Mistral 5 Nano 95B B60 Benchmark Card](assets/card-b60-nano.png)](assets/card-b60-nano.png) |
+
+| Model (`v0.1.2`, B60 24 GB) | VRAM Experts | JSON Copy | Structured JSON | Coding | Conversation | Prose | Prefill (14–18K / 32–41K) | 4 Parallel Chats |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| **Qwen4-35B-A3B** (`W4=0, W8=0`, `VH-INT4`, `MTP K=6`) | **100% resident** | **179.7** | **137.7** | **131.6** | **100.3** | **82.1** | 2,512 / 2,499 tok/s | **131.7 tok/s** |
+| **Qwen3.8-Flash-Next**\* (`VH-INT4`, `MTP K=3`) | **162 / 512** | **93.4** | **54.7** | **48.8** | **43.3** | **43.9** | 1,495 / 1,977 tok/s | **67.9 tok/s** |
+| **Mistral 5 Nano 95B**\* (`Index INT8`, `W=8`, `MTP K=3`) | **136 / 512** | **40.6** *(peak 82.4)* | **36.7** | **36.2**\*\* | **36.6**\*\* | **34.2**\*\* | 1,511 / 1,686 tok/s | **56.2 tok/s** |
+
+*\*Measured on **PCIe 4.0 x4** only (6.85 GB/s H2D via B760 PCH). On **PCIe 4.0 x8**, Qwen3.8 Flash Next and Mistral 5 Nano are expected to be roughly **+25–30% faster**.*  
+*\*\*Transparency note on Mistral 5 Nano: In 9 of 15 writing runs (all 3 runs each in Coding, Conversation, and Prose), all 1,024 output tokens went into reasoning (`content_len=0`, `reasoning_len=3496..4351`). On Flash Next B60, 15/15 runs produced visible output.*
+
+### 2b. `v0.1.1` (`582897b`, 2026-12-27) Baseline & Power Profile
 
 All three models were tested with **4 concurrent slots**, **128K context**, **MTP enabled**, **vision disabled (`MMPROJ=""`)**, and **BERT `bge-m3` running simultaneously on the same B60**.
 
