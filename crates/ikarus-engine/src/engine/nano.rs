@@ -3,7 +3,7 @@
 //!
 //! - Router und Experten lesen die Ströme vor dem Mixer derselben Schicht. Der Router läuft darum zuerst, und fehlende Experten
 //!   lädt die Copy-Engine, während der Mixer rechnet.
-//! - Zustand des DeltaProducts: `PLACES` Plätze im Kreis. Eine Zeile zurücknehmen heißt nur, den Zeiger nicht weiterzustellen.
+//! - DeltaProduct: ein bestätigter Zustand je Folge und gemeinsame Plätze für die offenen Prüfzeilen.
 //! - KV in 4 Bit, Index in FP16. Beide wachsen in Schritten von 4096 Token auf Kosten des Expertenpools.
 use super::experts::{Pool, PoolStats};
 use super::{grow, Shape, DRIVER_LATER, E, P};
@@ -31,7 +31,7 @@ pub const BEST: usize = 64;
 /// So weit muss der letzte gebrauchte Wert über der Schwelle jedes Abschnitts liegen. Gemessen am 26.12.2026 auf der B70 über 16 000 Stellen
 /// (4 Texte, `nano_check kopf` mit `NANO_MARGIN=-1e9`): größter einseitiger Top-2000-Fehler 1,695 (Median 0,855), bei `MARGIN = 1,5` 0 Verluste
 /// und kleinster Puffer `gap - fehler_einseitig_2000` je durchgelassener Zeile 0,408 (höchster Verlust-`gap` ohne Schwelle: 0,355).
-/// Fixed margin: 1,5 bleibt. Reicht der Abstand nicht, rechnet der ganze Kopf.
+/// Entscheid operator (26.12.2026, #2097): 1,5 bleibt. Reicht der Abstand nicht, rechnet der ganze Kopf.
 const MARGIN: f32 = 1.5;
 /// Optionaler Schalter `NANO_MARGIN` für Auswertungen (Standard bleibt `MARGIN`, nicht-finite Werte ignoriert).
 fn head_margin() -> f32 {
@@ -47,11 +47,12 @@ const CONV: usize = 16896;
 const AT: usize = 4752;
 /// Zeilen des Indexers, die die Attention höchstens sieht.
 const SEEN: usize = 2048;
-/// Ein Stand und vier geprüfte Zeilen.
-const PLACES: usize = 5;
+const HISTORY: usize = 12 * CONV * 4;
 const STATE: usize = 24 * 64 * 128 * 4;
-/// Zeilen eines Prüffensters.
-pub const WINDOW: usize = 4;
+/// Zeilen eines Prüffensters (bis LANES, 12-Einträge-Ring schützt pos-3..pos-1 bei vollem Abbruch).
+pub const WINDOW: usize = 8;
+/// Höchste Zahl an Folgen in einem gemeinsamen MTP-Entwurf (`nano_head_pick_1..4`).
+const DRAFT_SLOTS: usize = 4;
 /// Zeilen aller Fenster, die zusammen rechnen.
 pub const LANES: usize = 8;
 /// Zeilen eines kurzen Durchgangs.
@@ -70,7 +71,7 @@ const PART: usize = 2048;
 const POOL_MIN: usize = 150;
 
 #[derive(Clone, Copy)]
-enum A { P(P), U(usize), F(f32), /** Lokaler Speicher in Bytes. */ L(usize), /** Plätze der Experten. */ At([u64; 8]), /** Verbraucher von vier Experten. */ W([u32; 16]) }
+enum A { P(P), U(usize), F(f32), /** Lokaler Speicher in Bytes. */ L(usize), /** Plätze der Experten. */ At([u64; 8]), /** Verbraucher von vier Experten. */ W([u32; 16]), /** Plätze von bis zu 16 Paaren und ihre Verbraucher. */ Pairs([u64; 16]), One([u32; 16]) }
 
 /// Ausgabe von `gemv`: unverändert, gekappte ReLU² oder verschränkt für die Expertenkernel.
 #[derive(Clone, Copy)]
@@ -132,16 +133,44 @@ struct MoeW { idx: usize, read: P, norm: P, router: Mat, bias: P, ld: Mat, lu: M
 enum Ff { None, Dense { up: Mat, down: Mat }, Moe(MoeW) }
 struct Layer { norm: P, hc: Option<Hc>, mix: Mix, out: Mat, ffn_norm: P, ffn_hc: Option<Hc>, ffn: Ff }
 
+/// Pro Folge bleibt eine Matrix bestätigt. Nur eine Gruppe mit insgesamt
+/// höchstens LANES Zeilen darf gleichzeitig auf Annahme warten.
+struct DpPlaces {
+    current: Vec<usize>,
+    spare: Vec<usize>,
+}
+impl DpPlaces {
+    fn new(slots: usize) -> Self {
+        let count = slots + LANES.min(slots * WINDOW);
+        assert!(count <= 16);
+        Self { current: (0..slots).collect(), spare: (slots..count).collect() }
+    }
+    fn stride(&self) -> usize { (self.current.len() + self.spare.len()) * STATE }
+    // Vier Bits pro Ziel. Kurze Eingaben ohne Rücknahme bleiben an Ort und Stelle,
+    // auch wenn andere Folgen ihre Prüfplätze noch benötigen.
+    fn targets(&self, w: &Win, verify: bool) -> usize {
+        (0..w.rows).fold(0, |word, j| {
+            let dest = if verify { self.spare[w.at + j] } else { self.current[w.s] };
+            word | (dest << (4 * j))
+        })
+    }
+    fn accept(&mut self, w: &Win, keep: usize) {
+        if keep > 0 {
+            std::mem::swap(&mut self.current[w.s], &mut self.spare[w.at + keep - 1]);
+        }
+    }
+}
+
 /// Zustand einer Folge.
 struct Seq<'m> {
-    /// Je DeltaProduct-Schicht Faltungsring und Zustandsplätze, alles in einem Puffer.
+    /// Je DeltaProduct-Schicht ein eigener Faltungsring.
     dp: Buf<'m>,
     /// Je Attention-Schicht (MTP zuletzt) K, V, Indexschlüssel.
     kv: Vec<[Buf<'m>; 3]>,
     /// Ausgang der letzten Zeile nach der Norm, Eingang des nächsten Vorschlags. Gültig ist Platz `side`, der andere nimmt den nächsten auf.
     h0: [Buf<'m>; 2],
     side: usize,
-    cur: usize, pos: usize, cap: usize,
+    pos: usize, cap: usize,
     /// So viele Zeilen des MTP-KV stimmen: `pos` - 1, oder `pos`, wenn der Vorschlag die letzte schon geschrieben hat.
     mtp: usize,
     /// Offenes Prüffenster.
@@ -173,6 +202,8 @@ pub struct Nano<'m> {
     layers: Vec<Layer>,
     pool: Pool<'m>,
     seqs: Vec<Seq<'m>>,
+    states: Buf<'m>,
+    places: DpPlaces,
     room: grow::Budget,
     /// Je MoE-Schicht: Router fertig (Prefill), fehlende Experten kopiert.
     routed: Vec<Event>, loaded: Vec<Event>, _events: EventPool,
@@ -181,7 +212,7 @@ pub struct Nano<'m> {
     todo: RefCell<VecDeque<Piece>>, picked_now: Cell<Picked>, table: Vec<Entry>, /** Ereignis des ersten Stücks aus `open`, auf das der Mixer noch warten muss. */ first: Cell<Option<usize>>,
     /// Letztes Ereignis je Teil, `Piece::Latent` setzt alle.
     parts: Cell<[usize; PARTS]>,
-    ctx: usize, rows: usize, i4: bool, mtp: bool, sure: f32,
+    ctx: usize, rows: usize, i4: bool, /** Indexschlüssel in INT8 statt FP16 (`IKARUS_NANO_INDEX8=1`). */ ix8: bool, mtp: bool, sure: f32,
     eps: f32, leps: f32, scale: f32,
     /// Je Spur, kurz und lang, der angehaltene Durchgang und was er über die Pause behält: Ströme und Token. Während er rechnet, stehen
     /// sie in `x3` und `emb`.
@@ -204,7 +235,7 @@ pub struct Nano<'m> {
 
 const KERNELS: &[&str] = &["nano_embed", "nano_gemv_q8", "nano_gemv_q8_2", "nano_gemv_q8_3", "nano_gemv_q8_4", "nano_gemv_q8_5", "nano_gemv_q8_6", "nano_gemv_q8_7", "nano_gemv_q8_8",
     "nano_head_pick", "nano_head_pick_2", "nano_head_pick_3", "nano_head_pick_4", "nano_gemv_b16", "nano_gemv_b16_2", "nano_gemv_b16_3", "nano_gemv_b16_4", "nano_gemv_b16_5", "nano_gemv_b16_6", "nano_gemv_b16_7", "nano_gemv_b16_8",
-    "nano_gemv_mx", "nano_gemv_mx_4", "nano_rms", "nano_layernorm", "nano_hc_write", "nano_add", "nano_put",
+    "nano_gemv_mx", "nano_gemv_mx_4", "nano_down_columns", "nano_rms", "nano_layernorm", "nano_hc_write", "nano_add", "nano_put",
     "nano_dp_step", "nano_dp_out", "nano_q_turn", "nano_attn_score", "nano_attn_out", "nano_ix_score", "nano_ix_top", "nano_route", "nano_top1", "nano_head_pack", "nano_head_high", "nano_head_high_2", "nano_head_high_3", "nano_head_high_4", "nano_head_high_5", "nano_head_high_6", "nano_head_high_7", "nano_head_high_8", "nano_head_cut", "nano_head_exact", "pre_unpack_q8", "pre_unpack_b16", "pre_norm", "pre_layernorm",
     "pre_pack", "pre_hc_write", "pre_dp_mix", "pre_dp_hist", "pre_dp_out", "pre_kv_put", "pre_ix_key", "pre_ix_score", "pre_pack_tiles"];
 
@@ -222,7 +253,7 @@ fn within(ws: &[Win], from: usize, n: usize) -> impl Iterator<Item = Win> + '_ {
 
 /// Bytes für K oder V von `n` Positionen.
 fn kv_bytes(n: usize, i4: bool) -> usize { if i4 { n.div_ceil(16) * 2112 } else { n * 1024 } }
-fn index_bytes(n: usize) -> usize { n.next_multiple_of(16) * 256 }
+fn index_bytes(n: usize, ix8: bool) -> usize { n.div_ceil(16) * if ix8 { 2112 } else { 4096 } }
 
 impl<'m> Nano<'m> {
     /// `rows`: längster Abschnitt. `room`: freier VRAM abzüglich Reserve. `i4` aus: KV in FP32, nur zum Prüfen gegen die Referenz.
@@ -232,7 +263,8 @@ impl<'m> Nano<'m> {
         if form != [H, V, 16, 256, EXPERTS, TOP, LATENT, 24, 128, 1536, 4, 128, SEEN, 3] || c.n_nextn != 1 || !c.expert_norm { return Err(format!("Nano: Form {form:?} nicht unterstützt").into()); }
         if !(64..=16384).contains(&rows) || !rows.is_multiple_of(8) || ctx == 0 || ctx > 262_144 || !(1..=8).contains(&slots) { return Err("Nano: rows 64..16384 in Achterschritten, ctx bis 262144, slots 1..8".into()); }
         let d = &m.device;
-        let module = d.module_native(if i4 { include_bytes!(concat!(env!("OUT_DIR"), "/nano_i4.bin")) } else { include_bytes!(concat!(env!("OUT_DIR"), "/nano_f32.bin")) })?;
+        let ix8 = i4 && std::env::var("IKARUS_NANO_INDEX8").as_deref() == Ok("1");
+        let module = d.module_native(if ix8 { include_bytes!(concat!(env!("OUT_DIR"), "/nano_i4_ix8.bin")) } else if i4 { include_bytes!(concat!(env!("OUT_DIR"), "/nano_i4.bin")) } else { include_bytes!(concat!(env!("OUT_DIR"), "/nano_f32.bin")) })?;
         let k = KERNELS.iter().map(|&n| Ok((n, module.kernel(n)?))).collect::<Result<HashMap<_, _>, E>>()?;
         let l = d.compute_list(true)?;
         let (mut kv, mut idx) = (0, 0);
@@ -257,10 +289,12 @@ impl<'m> Nano<'m> {
         let host = |bytes: usize| d.alloc_host(bytes, 4096);
         let dps = c.n_main() - (kv - 1);
         let start = ctx.min(grow::FLOOR);
+        let places = DpPlaces::new(slots);
+        let states = dev(dps * places.stride())?;
         let mut seqs = Vec::new();
         for _ in 0..slots {
-            let kv = (0..kv).map(|_| Ok([Buf::prefix(d, kv_bytes(ctx, i4), kv_bytes(start, i4))?, Buf::prefix(d, kv_bytes(ctx, i4), kv_bytes(start, i4))?, Buf::prefix(d, index_bytes(ctx), index_bytes(start))?])).collect::<Result<Vec<_>, E>>()?;
-            seqs.push(Seq { dp: dev(dps * (8 * CONV * 4 + PLACES * STATE))?, kv, h0: [dev(H * 4)?, dev(H * 4)?], side: 0, cur: 0, pos: 0, cap: start, mtp: 0, open: None, noise: None });
+            let kv = (0..kv).map(|_| Ok([Buf::prefix(d, kv_bytes(ctx, i4), kv_bytes(start, i4))?, Buf::prefix(d, kv_bytes(ctx, i4), kv_bytes(start, i4))?, Buf::prefix(d, index_bytes(ctx, ix8), index_bytes(start, ix8))?])).collect::<Result<Vec<_>, E>>()?;
+            seqs.push(Seq { dp: dev(dps * HISTORY)?, kv, h0: [dev(H * 4)?, dev(H * 4)?], side: 0, pos: 0, cap: start, mtp: 0, open: None, noise: None });
         }
         let ev = d.event_pool(2 * idx as u32)?;
         let events = |from: usize| (0..idx).map(|i| ev.event((from + i) as u32)).collect::<Result<Vec<_>, _>>();
@@ -296,7 +330,7 @@ impl<'m> Nano<'m> {
         let workers = Workers::from_env(d, LANES, TOP, LATENT)?;
         if workers.is_some() && (0..idx).any(|i| m.arena.shape(i).bytes != 2 * MX || m.arena.shape(i).part[2] != MX) { return Err("Nano: Form der Experten für die CPU".into()); }
         pool.learn()?;
-        Ok(Nano { m, l, workers, chains: Chains::new(d)?, k, gemm: FlashGemm::load(d)?, fast: NanoKernels::load(d, i4)?, layers, pool, seqs, room: Box::new(room), routed, loaded, _events: ev, todo: Default::default(), picked_now: Default::default(), table: Vec::new(), first: Default::default(), parts: Default::default(), ctx, rows, i4, mtp: true, sure: SURE, eps: c.rms_eps as f32, leps: c.layer_eps as f32, scale: c.expert_scale as f32,
+        Ok(Nano { m, l, workers, chains: Chains::new(d)?, k, gemm: FlashGemm::load(d)?, fast: NanoKernels::load(d, i4, m.columns)?, layers, pool, seqs, states, places, room: Box::new(room), routed, loaded, _events: ev, todo: Default::default(), picked_now: Default::default(), table: Vec::new(), first: Default::default(), parts: Default::default(), ctx, rows, i4, ix8, mtp: true, sure: SURE, eps: c.rms_eps as f32, leps: c.layer_eps as f32, scale: c.expert_scale as f32,
             pass: [None, None], own, x3, xs, x, xa, a, lat, gw, eo, h, w, pr, co, o, y, y2, z, sel, lo, best, pick, high, one, mid, y3, emb, ids_h, out_h, spans: std::env::var_os("IKARUS_SPANNEN").map(std::fs::File::create).transpose()?.map(|f| (f, 0)), near: Vec::new(), head_gaps: Vec::new(), picked, used_w: 0, broken: false, vision: None, _m: module })
     }
 
@@ -324,7 +358,7 @@ impl<'m> Nano<'m> {
         k.group_size(wg, 1, 1)?;
         for (i, a) in args.iter().enumerate() {
             let i = i as u32;
-            match *a { A::P(p) => k.ptr(i, p)?, A::U(u) => k.arg(i, u as u32)?, A::F(f) => k.arg(i, f)?, A::L(n) => k.local(i, n)?, A::At(v) => k.arg(i, v)?, A::W(v) => k.arg(i, v)? }
+            match *a { A::P(p) => k.ptr(i, p)?, A::U(u) => k.arg(i, u as u32)?, A::F(f) => k.arg(i, f)?, A::L(n) => k.local(i, n)?, A::At(v) => k.arg(i, v)?, A::W(v) => k.arg(i, v)?, A::Pairs(v) => k.arg(i, v)?, A::One(v) => k.arg(i, v)? }
         }
         let groups = [groups[0] as u32, groups[1] as u32, 1];
         match self.chains.on.get() { None => Ok(self.l.launch(k, groups)?), Some(c) => { self.chains.launch(c, k, groups)?; if c == MAIN { self.fill()?; } Ok(()) } }
@@ -351,8 +385,10 @@ impl<'m> Nano<'m> {
     fn dp_ptr(&self, s: usize, layer: usize) -> (P, P) {
         // DeltaProduct-Schichten der Reihe nach.
         let i = self.layers[..layer].iter().filter(|l| matches!(l.mix, Mix::Dp { .. })).count();
-        let at = self.seqs[s].dp.ptr().wrapping_byte_add(i * (8 * CONV * 4 + PLACES * STATE));
-        (at, at.wrapping_byte_add(8 * CONV * 4))
+        (self.seqs[s].dp.ptr().wrapping_byte_add(i * HISTORY), self.states.ptr().wrapping_byte_add(i * self.places.stride()))
+    }
+    fn confirmed(&self, s: usize, i: usize) -> P {
+        self.states.ptr().wrapping_byte_add(i * self.places.stride() + self.places.current[s] * STATE)
     }
     fn kv(&self, s: usize, i: usize) -> [P; 3] { let k = &self.seqs[s].kv[i]; [k[0].ptr(), k[1].ptr(), k[2].ptr()] }
 
@@ -384,7 +420,7 @@ impl<'m> Nano<'m> {
         if now { e.wait()?; } else if !e.ready()? { return Ok(()); }
         c.given.set(None);
         let Ff::Moe(w) = &self.layers[self.picked_now.get().layer].ffn else { unreachable!() };
-        c.start(Form::Nano, &self.m.arena, w.idx);
+        c.start(if self.m.columns { Form::NanoColumns } else { Form::Nano }, &self.m.arena, w.idx);
         Ok(())
     }
     /// Das nächste Stück der Experten.
@@ -432,7 +468,7 @@ impl<'m> Nano<'m> {
         }
     }
     /// Rest des Mixers: `pr` nach `y`.
-    fn mixer(&self, ws: &[Win], layer: usize) -> Result<(), E> {
+    fn mixer(&self, ws: &[Win], layer: usize, verify: bool) -> Result<(), E> {
         let (x, y, pr, a, o) = (self.x.ptr(), self.y.ptr(), self.pr.ptr(), self.a.ptr(), self.o.ptr());
         let rows = lanes(ws);
         let t = &self.layers[layer];
@@ -449,7 +485,7 @@ impl<'m> Nano<'m> {
                     let ((pr, co), (hist, st)) = (at(w), self.dp_ptr(w.s, layer));
                     // Alle Zeilen, nicht nur die letzten drei: Ein Teil des Fensters kann wegfallen.
                     self.run("pre_dp_hist", 16, [CONV / 16, w.rows], &[A::P(pr), A::P(hist), A::U(w.pos), A::U(w.rows)])?;
-                    self.run("nano_dp_step", 64, [96, 1], &[A::P(st), A::P(co), A::P(up(pr, 18432)), A::P(*dt), A::P(*decay), A::P(up(pr, 18456)), A::P(up(o, w.at * 1536)), A::U(self.seqs[w.s].cur), A::U(PLACES), A::U(w.rows), A::U(DP), A::U(DP)])?;
+                    self.run("nano_dp_step", 64, [96, 1], &[A::P(st), A::P(co), A::P(up(pr, 18432)), A::P(*dt), A::P(*decay), A::P(up(pr, 18456)), A::P(up(o, w.at * 1536)), A::U(self.places.current[w.s]), A::U(self.places.targets(w, verify)), A::U(w.rows), A::U(DP), A::U(DP)])?;
                 }
                 self.run("nano_dp_out", 16, [24, rows], &[A::P(o), A::P(up(pr, CONV)), A::P(*norm), A::P(a), A::F(self.eps), A::U(DP)])?;
             }
@@ -467,7 +503,12 @@ impl<'m> Nano<'m> {
                     let ([ks, vs, ix], pr) = (self.kv(w.s, *kv), up(pr, w.at * stride));
                     let n = w.pos + w.rows;
                     let sc = n.next_multiple_of(16);
-                    if n > SEEN { self.run("nano_ix_score", 16, [sc / 16, 1], &[A::P(up(iqs, w.at * 512)), A::P(ix), A::P(up(pr, heads)), A::P(self.co.ptr()), A::U(sc), A::U(w.rows), A::U(stride)])?; }
+                    if n > SEEN {
+                        for off in (0..w.rows).step_by(4) {
+                            let take = (w.rows - off).min(4);
+                            self.run("nano_ix_score", 16, [sc / 16, 1], &[A::P(up(iqs, (w.at + off) * 512)), A::P(ix), A::P(up(pr, off * stride + heads)), A::P(up(self.co.ptr(), off * sc)), A::U(sc), A::U(take), A::U(stride)])?;
+                        }
+                    }
                     self.run("nano_ix_top", 1024, [1, w.rows], &[A::P(self.co.ptr()), A::P(self.sel.ptr()), A::U(w.pos + 1), A::U(SEEN), A::U(sc), A::L(4096)])?;
                     self.run("nano_q_turn", 64, [64, w.rows], &[A::P(pr), A::P(o), A::U(stride)])?;
                     self.run("nano_attn_score", 16, [n.min(SEEN).div_ceil(8), w.rows], &[A::P(o), A::P(ks), A::P(self.sel.ptr()), A::P(self.co.ptr()), A::U(w.pos + 1), A::U(SEEN)])?;
@@ -569,11 +610,22 @@ impl<'m> Nano<'m> {
     /// Eine Hälfte der Experten `from..from + n`: `lat` nach `mid` oder `mid` nach `eo`. Die Tabelle liest der Kernel aus dem RAM,
     /// eine Kopie auf die Karte dauert länger als die Handvoll Zugriffe.
     fn mx(&self, p: &Picked, from: usize, n: usize, down: bool) -> Result<(), E> {
+        if down && self.m.columns { return self.mx_columns(p, &self.table[from..from + n]); }
         let (skip, x, y, rows, k) = if down { (p.second, self.mid.ptr(), self.eo.ptr(), LATENT, FF) } else { (0, self.lat.ptr(), self.mid.ptr(), FF, LATENT) };
         for t in self.table[from..from + n].chunks(n.div_ceil(n.div_ceil(8)).max(1)) {
             let at = std::array::from_fn(|i| t.get(i).map_or(0, |t| (t.place as usize * UNIT + skip) as u64));
             let who = |half: usize| A::W(std::array::from_fn(|i| t.get(half * 4 + i / 4).map_or(!0, |t| t.who[i % 4])));
             self.run(p.name, 64, [t.len() * rows / 16, 1], &[A::P(self.pool.mem.ptr()), A::At(at), who(0), who(1), A::P(x), A::P(y), A::U(rows), A::U(k), A::U(t.len()), A::U(TOP), A::U(down as usize)])?;
+        }
+        Ok(())
+    }
+    /// `mid` nach `eo` mit spaltenweisem down: Je Paar aus Experte und Verbraucher sechs Gruppen zu 128 Zeilen, höchstens 16 Paare je Start.
+    /// Weniger Paare starten genau so viele Gruppen, der Kernel sieht also nie einen leeren Platz.
+    fn mx_columns(&self, p: &Picked, table: &[Entry]) -> Result<(), E> {
+        let pairs: Vec<(u64, u32)> = table.iter().flat_map(|t| t.who.iter().filter(|w| **w != !0).map(|&w| ((t.place as usize * UNIT + p.second) as u64, w))).collect();
+        for t in pairs.chunks(pairs.len().div_ceil(pairs.len().div_ceil(16).max(1)).max(1)) {
+            let (at, who) = (std::array::from_fn(|i| t.get(i).map_or(0, |t| t.0)), std::array::from_fn(|i| t.get(i).map_or(!0, |t| t.1)));
+            self.run("nano_down_columns", 512, [t.len() * 6, 1], &[A::P(self.pool.mem.ptr()), A::Pairs(at), A::One(who), A::P(self.mid.ptr()), A::P(self.eo.ptr()), A::L(32 * 128 * 4)])?;
         }
         Ok(())
     }
@@ -615,7 +667,7 @@ impl<'m> Nano<'m> {
     }
 
     /// Alle Hauptschichten über die Token `ids` der Fenster `ws`. Danach steht der Ausgang nach der Norm in `h` ab Zeile 1.
-    fn trunk(&mut self, ws: &[Win], ids: &[u32]) -> Result<(), E> {
+    fn trunk(&mut self, ws: &[Win], ids: &[u32], verify: bool) -> Result<(), E> {
         let rows = ids.len();
         self.embed(ids)?;
         let (x3, x) = (self.x3.ptr(), self.x.ptr());
@@ -626,7 +678,7 @@ impl<'m> Nano<'m> {
             let hc = t.hc.unwrap();
             self.open(i, rows)?;
             self.experts(i, rows)?;
-            self.mixer(ws, i)?;
+            self.mixer(ws, i, verify)?;
             let t = &self.layers[i];
             self.write(hc, self.y.ptr(), rows)?;
             let Some(hc) = t.ffn_hc else { continue };
@@ -781,7 +833,7 @@ impl<'m> Nano<'m> {
                         let ((hist, st), pr, co) = (self.dp_ptr(w.s, i), up(pr, w.at * DP), up(co, w.at * CONV));
                         self.run("pre_dp_mix", 16, [132, w.rows], &[A::P(pr), A::P(*conv), A::P(hist), A::P(co), A::U(w.pos)])?;
                         self.run("pre_dp_hist", 16, [CONV / 16, w.rows.min(3)], &[A::P(pr), A::P(hist), A::U(w.pos), A::U(w.rows)])?;
-unsafe { self.fast.state(&self.l, st.wrapping_byte_add(self.seqs[w.s].cur * STATE), co, pr, *dt, *decay, up(o, w.at * 1536), w.rows)? };
+unsafe { self.fast.state(&self.l, st.wrapping_byte_add(self.places.current[w.s] * STATE), co, pr, *dt, *decay, up(o, w.at * 1536), w.rows)? };
                     }
                     self.run("pre_dp_out", 16, [24, n], &[A::P(o), A::P(pr), A::P(*norm), A::P(a), A::F(self.eps)])?;
                     self.mm(a, wo, y, n, 1536, H)?;
@@ -941,7 +993,7 @@ unsafe { self.fast.state(&self.l, st.wrapping_byte_add(self.seqs[w.s].cur * STAT
         if need > self.ctx { return Err("KV request exceeds context limit".into()); }
         if need <= self.seqs[s].cap { return Ok(0); }
         let n = need.next_multiple_of(grow::FLOOR).min(self.ctx);
-        let size = [kv_bytes(n, self.i4), kv_bytes(n, self.i4), index_bytes(n)];
+        let size = [kv_bytes(n, self.i4), kv_bytes(n, self.i4), index_bytes(n, self.ix8)];
         let mut add = 0;
         for b in &self.seqs[s].kv { for (b, n) in b.iter().zip(size) { add += b.vm.as_ref().unwrap().additional(n)?; } }
         self.l.sync()?;
@@ -952,7 +1004,7 @@ unsafe { self.fast.state(&self.l, st.wrapping_byte_add(self.seqs[w.s].cur * STAT
         if need > self.ctx { return Err("KV request exceeds context limit".into()); }
         if need <= self.seqs[s].cap { return Ok(true); }
         let n = need.next_multiple_of(grow::FLOOR).min(self.ctx);
-        let size = [kv_bytes(n, self.i4), kv_bytes(n, self.i4), index_bytes(n)];
+        let size = [kv_bytes(n, self.i4), kv_bytes(n, self.i4), index_bytes(n, self.ix8)];
         let mut add = 0;
         for b in &self.seqs[s].kv { for (b, n) in b.iter().zip(size) { add += b.vm.as_ref().unwrap().additional(n)?; } }
         self.l.sync()?;
@@ -983,11 +1035,11 @@ unsafe { self.fast.state(&self.l, st.wrapping_byte_add(self.seqs[w.s].cur * STAT
         let n = self.ctx.min(grow::FLOOR);
         if self.seqs[s].cap <= n { return Ok(false); }
         self.l.sync()?;
-        let size = [kv_bytes(n, self.i4), kv_bytes(n, self.i4), index_bytes(n)];
+        let size = [kv_bytes(n, self.i4), kv_bytes(n, self.i4), index_bytes(n, self.ix8)];
         let q = &mut self.seqs[s];
         // SAFETY: Alle Befehle sind fertig, und die Folge gilt danach als leer.
         for b in &mut q.kv { for (b, n) in b.iter_mut().zip(size) { unsafe { b.vm.as_mut().unwrap().trim(n)? } b.p.size = n; } }
-        (q.cap, q.pos, q.mtp, q.cur) = (n, 0, 0, 0);
+        (q.cap, q.pos, q.mtp) = (n, 0, 0);
         // Was frei wurde, geht zurück an den Expertenpool.
         let now = self.pool.slots.per_layer();
         let n = (now + (self.room)()? / self.pool.slots.stride()).min(self.pool.most);
@@ -999,21 +1051,20 @@ unsafe { self.fast.state(&self.l, st.wrapping_byte_add(self.seqs[w.s].cur * STAT
 
     /// Speicherbereiche einer Folge: Zustand und, mit `kv` Token, die Schlüssel und Werte.
     fn regions(&self, s: usize, kv: usize) -> Vec<(P, usize)> {
-        let (q, one) = (&self.seqs[s], 8 * CONV * 4 + PLACES * STATE);
+        let q = &self.seqs[s];
         let mut v = vec![(q.h0[q.side].ptr(), H * 4)];
-        for at in (0..q.dp.p.size).step_by(one) {
-            let p = q.dp.ptr().wrapping_byte_add(at);
-            v.extend([(p, 8 * CONV * 4), (p.wrapping_byte_add(8 * CONV * 4 + q.cur * STATE), STATE)]);
+        for i in 0..q.dp.p.size / HISTORY {
+            v.extend([(q.dp.ptr().wrapping_byte_add(i * HISTORY), HISTORY), (self.confirmed(s, i), STATE)]);
         }
         if kv > 0 {
-            let size = [kv_bytes(kv, self.i4), kv_bytes(kv, self.i4), index_bytes(kv)];
+            let size = [kv_bytes(kv, self.i4), kv_bytes(kv, self.i4), index_bytes(kv, self.ix8)];
             for b in &q.kv { v.extend(b.iter().zip(size).map(|(b, n)| (b.ptr(), n))); }
         }
         v
     }
     /// Alles, wovon die Bytefolge eines Abbilds abhängt. Wer `regions` oder die Bedeutung der Bytes ändert, zählt die erste Zahl hoch.
     pub fn snapshot_layout(&self) -> String {
-        format!("nano 1 h={H} conv={CONV} state={STATE} i4={} mtp={} full={} marke={}", self.i4, self.mtp, self.snapshot_bytes(16), self.mark_bytes())
+        format!("nano 1 h={H} conv={CONV} state={STATE} i4={} mtp={} full={} marke={}{}", self.i4, self.mtp, self.snapshot_bytes(16), self.mark_bytes(), if self.ix8 { " index=i8" } else { "" })
     }
     /// Bytes eines Abbilds ohne KV.
     fn mark_bytes(&self) -> usize { self.snapshot_bytes(0) }
@@ -1032,7 +1083,7 @@ unsafe { self.fast.state(&self.l, st.wrapping_byte_add(self.seqs[w.s].cur * STAT
     /// Bytes eines vollen Abbilds von `pos` Token.
     pub fn snapshot_bytes(&self, pos: usize) -> usize {
         let q = &self.seqs[0];
-        H * 4 + q.dp.p.size / (8 * CONV * 4 + PLACES * STATE) * (8 * CONV * 4 + STATE) + q.kv.len() * (2 * kv_bytes(pos, self.i4) + index_bytes(pos))
+        H * 4 + q.dp.p.size / HISTORY * (HISTORY + STATE) + q.kv.len() * (2 * kv_bytes(pos, self.i4) + index_bytes(pos, self.ix8))
     }
     /// Abbild im RAM. `full` aus: nur der Zustand, der KV bleibt im Platz. `reuse`: Speicher eines alten Abbilds.
     pub fn save(&mut self, s: usize, pos: usize, full: bool, budget: usize, reuse: Option<Snapshot<'m>>) -> Result<Snapshot<'m>, E> {
@@ -1054,7 +1105,6 @@ unsafe { self.fast.state(&self.l, st.wrapping_byte_add(self.seqs[w.s].cur * STAT
     pub fn load(&mut self, s: usize, from: &Snapshot<'m>) -> Result<(), E> {
         if self.seqs[s].open.is_some() || from.lost || !std::ptr::eq(from.d, &self.m.device) || (!from.full && from.pos > self.seqs[s].pos) { return Err("Nano: Abbild passt nicht".into()); }
         if !self.ensure(s, from.pos)? { return Err("KV growth exceeds VRAM budget".into()); }
-        self.seqs[s].cur = 0;
         let mut at = 0;
         let mut pairs = Vec::new();
         for (p, n) in self.regions(s, if from.full { from.pos } else { 0 }) { pairs.push((p as *mut c_void, from.data.ptr.wrapping_add(at) as P, n)); at += n; }
@@ -1087,15 +1137,14 @@ unsafe { self.fast.state(&self.l, st.wrapping_byte_add(self.seqs[w.s].cur * STAT
         let mut at = 0;
         let ws: Vec<Win> = jobs.iter().map(|j| { let w = Win { s: j.0, pos: j.1, at, rows: j.2.len() }; at += w.rows; w }).collect();
         let ids: Vec<u32> = jobs.iter().flat_map(|j| j.2).copied().collect();
-        // So wenige Zeilen rechnet der Decode schneller. Er nimmt je Zeile einen neuen Platz für den Zustand.
+        // Ohne Rücknahme darf der kurze Pfad am bestätigten Platz weiterschreiben.
         let few = ws.iter().all(|w| w.rows <= WINDOW) && at <= LANES;
         let lane = usize::from(long);
         if self.pass[lane].is_none() {
             if at == 0 || at > if long { self.rows } else { SHORT } || ws.iter().enumerate().any(|(i, w)| w.rows == 0 || ws[..i].iter().any(|v| v.s == w.s)) { return Err(format!("Nano: Durchgang mit {at} Token").into()); }
             for w in &ws { self.begin(w.s, w.pos, w.rows)?; }
             if few {
-                self.trunk(&ws, &ids)?;
-                for w in &ws { let q = &mut self.seqs[w.s]; q.cur = (q.cur + w.rows) % PLACES; }
+                self.trunk(&ws, &ids, false)?;
                 return Ok(Some(self.end(&ws, &jobs.iter().map(|j| j.3).collect::<Vec<_>>())?));
             }
         }
@@ -1152,10 +1201,13 @@ unsafe { self.fast.state(&self.l, st.wrapping_byte_add(self.seqs[w.s].cur * STAT
         if !self.ensure(s, pos + rows)? { return Err("KV growth exceeds VRAM budget".into()); }
         if pos == 0 {
             let q = &mut self.seqs[s];
-            (q.cur, q.pos, q.mtp) = (0, 0, 0);
-            // Faltungsring und der erste Zustandsplatz jeder Schicht.
-            let (one, n) = (8 * CONV * 4 + PLACES * STATE, q.dp.p.size);
-            for at in (0..n).step_by(one) { unsafe { self.l.zero(q.dp.p.ptr.wrapping_byte_add(at), 8 * CONV * 4 + STATE)? }; }
+            (q.pos, q.mtp) = (0, 0);
+            let layers = q.dp.p.size / HISTORY;
+            // Die Folge besitzt den gesamten Faltungsring, aber nur ihre aktuelle Matrix.
+            unsafe { self.l.zero(q.dp.p.ptr, q.dp.p.size)?; }
+            for i in 0..layers {
+                unsafe { self.l.zero(self.confirmed(s, i) as *mut _, STATE)?; }
+            }
         }
         Ok(())
     }
@@ -1165,7 +1217,7 @@ unsafe { self.fast.state(&self.l, st.wrapping_byte_add(self.seqs[w.s].cur * STAT
     /// Dasselbe für bis zu vier Folgen zugleich (ab fünf bleiben höchstens drei Zeilen für Entwürfe): (Folge, Position, Token, Zahl). Eine unsichere Kette endet früher.
     #[allow(clippy::type_complexity)]
     pub fn draft_group(&mut self, jobs: &[(usize, usize, u32, usize)]) -> Result<Vec<Vec<(u32, f32)>>, E> {
-        if jobs.is_empty() || jobs.len() > WINDOW { return Err(format!("Nano: Vorschläge für {} Folgen", jobs.len()).into()); }
+        if jobs.is_empty() || jobs.len() > DRAFT_SLOTS { return Err(format!("Nano: Vorschläge für {} Folgen", jobs.len()).into()); }
         for (i, &(s, pos, ..)) in jobs.iter().enumerate() {
             let q = &self.seqs[s];
             if !self.mtp || pos == 0 || q.pos != pos || q.open.is_some() || q.mtp + 1 < pos || jobs[..i].iter().any(|j| j.0 == s) { return Err("Nano: kein Vorschlag an dieser Stelle".into()); }
@@ -1191,7 +1243,7 @@ unsafe { self.fast.state(&self.l, st.wrapping_byte_add(self.seqs[w.s].cur * STAT
             self.route(b, rows)?;
             self.mixer_in(b, rows)?;
             self.experts(b, rows)?;
-            self.mixer(&ws, b)?;
+            self.mixer(&ws, b, false)?;
             self.add(x3, self.y.ptr(), rows)?;
             self.rms(x3, one, norm, x, 1, H, rows, 0, H)?;
             self.moe(b, rows)?;
@@ -1253,7 +1305,7 @@ unsafe { self.fast.state(&self.l, st.wrapping_byte_add(self.seqs[w.s].cur * STAT
         for &(s, pos, w) in jobs { ws.push(Win { s, pos, at: lanes(&ws), rows: w.len() }); self.begin(s, pos, w.len())?; }
         let note = self.spans.as_mut().is_some_and(|t| { t.1 += 1; t.1 % 16 == 0 });
         if note { ikarus_l0::trace::start(&self.m.device, 8192)?; }
-        self.trunk(&ws, &ids)?;
+        self.trunk(&ws, &ids, true)?;
         for &w in &ws { self.seqs[w.s].open = Some(w); }
         let top = self.head(ids.len())?;
         if let (true, Some((f, i))) = (note, &mut self.spans) {
@@ -1328,7 +1380,10 @@ unsafe { self.fast.state(&self.l, st.wrapping_byte_add(self.seqs[w.s].cur * STAT
         let mut ws: Vec<Win> = self.seqs.iter().filter_map(|q| q.open).collect();
         ws.sort_by_key(|w| w.at);
         if ws.is_empty() || ws.len() != keep.len() || ws.iter().zip(keep).any(|(w, &n)| n > w.rows) { return Err("Nano: andere Zeilen als geprüft".into()); }
-        for (w, &n) in ws.iter().zip(keep) { let q = &mut self.seqs[w.s]; q.open = None; q.cur = (q.cur + n) % PLACES; }
+        for (w, &n) in ws.iter().zip(keep) {
+            self.seqs[w.s].open = None;
+            self.places.accept(w, n);
+        }
         self.follow(&ws, keep)
     }
 }
@@ -1346,11 +1401,43 @@ impl Drop for Nano<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    /// Bis `keep` Fehlende bleibt alles bei der Copy-Engine, darüber nimmt die CPU höchstens die Hälfte.
+    #[test]
+    fn shared_places() {
+        for slots in 1..=8 {
+            let mut p = DpPlaces::new(slots);
+            let total = slots + (slots * WINDOW).min(LANES);
+            assert_eq!(p.stride(), total * STATE);
+            for step in 0..80 {
+                let width = 1 + step % WINDOW;
+                let count = slots.min(LANES / width);
+                let before = p.current.clone();
+                let mut expected = before.clone();
+                let spare = p.spare.clone();
+                for j in 0..count {
+                    let s = (step + j) % slots;
+                    let w = Win { s, at: j * width, rows: width, pos: 0 };
+                    let targets = p.targets(&w, true);
+                    let inplace = p.targets(&w, false);
+                    for i in 0..width {
+                        assert_eq!((targets >> (4 * i)) & 15, spare[w.at + i]);
+                        assert_eq!((inplace >> (4 * i)) & 15, before[s]);
+                    }
+                    let keep = (step / WINDOW + j) % (width + 1);
+                    if keep > 0 { expected[s] = spare[w.at + keep - 1]; }
+                    p.accept(&w, keep);
+                }
+                assert_eq!(expected, p.current);
+                let mut all = p.current.clone();
+                all.extend_from_slice(&p.spare);
+                all.sort_unstable();
+                assert_eq!(all, (0..total).collect::<Vec<_>>());
+            }
+        }
+    }
     #[test]
     fn sizes() {
         assert_eq!((kv_bytes(1, true), kv_bytes(16, true), kv_bytes(17, true)), (2112, 2112, 4224));
-        assert_eq!((index_bytes(1), index_bytes(16), index_bytes(4096)), (4096, 4096, 1 << 20));
+        assert_eq!((index_bytes(1, false), index_bytes(16, false), index_bytes(4096, false), index_bytes(17, true)), (4096, 4096, 1 << 20, 4224));
         assert_eq!(DP, CONV + 1536 + 24 + 72);
     }
 }

@@ -3,6 +3,7 @@
 //! Alles liegt schon beim Laden so, wie die Kernel es lesen (`ikarus-decode/kernels/nano.cl`), verlustfrei umgeordnet:
 //! - Q8_0: erst alle Werte int8 [N][K], dann alle Skalen FP16 [N][K/32].
 //! - MXFP4: Halbbytes [N][K/2], gerades Element unten, dann Exponenten [N][K/32]. Je Experte `up`, dahinter `down`.
+//!   Mit `IKARUS_NANO_SPALTEN=1` liegt `down` spaltenweise (`ikarus_cpu::nano::by_columns`), gleich groß.
 //! - Projektionen mit gleichem Eingang bilden eine Matrix (`JOIN_*`) und kosten einen Start statt bis zu sechs.
 //! - Mischmatrizen nur als Diagonale, `token_embd` bleibt im RAM.
 use crate::gguf::{Error, Result};
@@ -49,6 +50,8 @@ pub struct NanoModel {
     at: HashMap<String, (usize, u32, u32, bool)>,
     /// Je MoE-Schicht der Reihe nach, die MTP-Schicht zuletzt.
     pub arena: Arena,
+    /// `down` der Experten liegt spaltenweise, die Kernel überspringen Nullen.
+    pub columns: bool,
     embd: Vec<u8>,
     /// Zuletzt, damit Puffer vor dem Kontext freigegeben werden.
     pub device: Device,
@@ -126,7 +129,7 @@ impl NanoModel {
         let catalog = Catalog::build(&dataset)?;
         let files = dataset.shards.iter().map(|s| File::open(&s.path)).collect::<std::io::Result<Vec<_>>>()?;
         let device = Device::open(pci_device_id).map_err(ze)?;
-        let mut m = NanoModel { dataset, catalog, dense: DevicePtr { ptr: std::ptr::null_mut(), size: 0 }, at: HashMap::new(), arena: Arena { layers: Vec::new() }, embd: Vec::new(), device };
+        let mut m = NanoModel { dataset, catalog, dense: DevicePtr { ptr: std::ptr::null_mut(), size: 0 }, at: HashMap::new(), arena: Arena { layers: Vec::new() }, columns: std::env::var("IKARUS_NANO_SPALTEN").is_ok_and(|v| v == "1"), embd: Vec::new(), device };
         m.fill(&files, threads)?;
         Ok(m)
     }
@@ -137,6 +140,7 @@ impl NanoModel {
         for (i, up, down) in &ex {
             for t in [up, down] { if t.ty != Ty::MXFP4 || !t.dims[0].is_multiple_of(256) || !t.dims[1].is_multiple_of(4) { return bad(format!("Schicht {i}: Experten {:?} {:?}, erwartet MXFP4", t.ty, t.dims)); } }
         }
+        if self.columns && ex.iter().any(|(_, up, down)| up.dims[..2] != [768, 4096] || down.dims[..2] != [4096, 768]) { return bad("IKARUS_NANO_SPALTEN: Form der Experten"); }
         let shapes: Vec<Shape> = ex.iter().map(|(_, up, down)| Shape::two(experts, up, down)).collect();
         let (need, free) = (shapes.iter().map(|s| (s.bytes * experts) as u64).sum::<u64>() + c.token_embd.bytes, mem_available());
         if need + RAM_RESERVE > free { return bad(format!("Experten brauchen {:.1} GiB RAM und {} GiB Reserve, verfügbar {:.1} GiB (nichts geladen)", need as f64 / 2f64.powi(30), RAM_RESERVE >> 30, free as f64 / 2f64.powi(30))); }
@@ -186,17 +190,17 @@ impl NanoModel {
         unsafe { d.free(stage.ptr as _) }.map_err(ze)?;
         self.embd = read(&c.token_embd)?;
         for s in shapes { self.arena.layers.push((d.alloc_host(s.bytes * experts, 4096).map_err(ze)?, s)); }
-        let (arena, next) = (&self.arena, AtomicUsize::new(0));
+        let (arena, next, columns) = (&self.arena, AtomicUsize::new(0), self.columns);
         const STEP: usize = 16;
         std::thread::scope(|sc| {
             let hs: Vec<_> = (0..threads.max(1)).map(|_| sc.spawn(|| -> Result<()> {
-                let mut raw = Vec::new();
+                let (mut raw, mut rows) = (Vec::new(), vec![0u8; if columns { ikarus_cpu::nano::BYTES } else { 0 }]);
                 loop {
                     let i = next.fetch_add(1, Relaxed);
                     let (layer, first) = (i / (experts.div_ceil(STEP)), i % experts.div_ceil(STEP) * STEP);
                     let Some((_, up, down)) = ex.get(layer) else { return Ok(()) };
                     let (sh, count) = (arena.shape(layer), STEP.min(experts - first));
-                    for (p, t) in [(sh.part[1], up), (sh.part[2], down)] {
+                    for (p, t, turn) in [(sh.part[1], up, false), (sh.part[2], down, columns)] {
                         let one = t.bytes as usize / experts;
                         raw.resize(one * count, 0);
                         let from = t.file_offset + (first * one) as u64;
@@ -205,8 +209,9 @@ impl NanoModel {
                         for (j, r) in raw.chunks_exact(one).enumerate() {
                             // SAFETY: Jeder Experte gehört genau einem Faden, die Teile überlappen nicht.
                             let dst = unsafe { std::slice::from_raw_parts_mut((arena.expert(layer, first + j) as *mut u8).add(p), one) };
-                            let (v, e) = dst.split_at_mut(one / 17 * 16);
+                            let (v, e) = if turn { &mut rows[..] } else { &mut *dst }.split_at_mut(one / 17 * 16);
                             split_mx(r, v, e);
+                            if turn { ikarus_cpu::nano::by_columns(&rows, dst); }
                         }
                     }
                 }
@@ -267,7 +272,7 @@ mod tests {
     /// Kopf der echten Datei: Jedes dichte Gewicht kommt genau einmal vor. Keine Karte.
     #[test]
     fn plan_covers_the_real_file() {
-        let p = std::path::Path::new("/path/to/models/mistral-5-nano/Mistral-5-Nano-95B-A7B-MXFP4-Q8_0-00001-of-00002.gguf");
+        let p = std::path::Path::new("/path/to/model");
         if !p.exists() { eprintln!("übersprungen: Modelldatei fehlt"); return; }
         let ds = Dataset::open(p).unwrap();
         let c = Catalog::build(&ds).unwrap();

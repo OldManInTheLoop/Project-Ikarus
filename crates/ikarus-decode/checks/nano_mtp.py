@@ -27,14 +27,15 @@ class Spec(N.Net):
         if off: s.c.free(o)
     def state(s, b):
         if b not in s.st:
-            r = s.rows; s.st[b] = [s.c.buf(N.kv_bytes(r, s.half)), s.c.buf(N.kv_bytes(r, s.half)), s.c.buf(r * 256)] if s.m.kvh[b] else [s.c.buf(4 * 8 * 16896), s.c.buf(4 * SLOTS * 24 * 8192)]
+            r = s.rows; s.st[b] = [s.c.buf(N.kv_bytes(r, s.half)), s.c.buf(N.kv_bytes(r, s.half)), s.c.buf(r * 256)] if s.m.kvh[b] else [s.c.buf(4 * 12 * 16896), s.c.buf(4 * SLOTS * 24 * 8192)]
         return s.st[b]
     def dp(s, b, T):
         B = f'blk.{b}.'; hist, S = s.state(b); k = s.c; at = 0
         for q, n in (('q', 3072), ('k', 9216), ('v', 4608)): s.gemv(f'{B}attn_{q}.weight', s.x, s.pr, 0, T, 16896, at); at += n
         s.gemv(B + 'ssm_alpha.weight', s.x, s.a, 0, T); s.gemv(B + 'ssm_beta.weight', s.x, s.b, 0, T)
         k('nano_dp_conv', (16896, T), (64, 1), s.pr, s.w(B + 'ssm_conv1d.weight'), hist, s.co, s.pos); k('nano_dp_unit', (96 * 16, T), (64, 1), s.co)
-        k('nano_dp_step', 384 * 16, 64, S, s.co, s.a, s.w(B + 'ssm_dt.bias'), s.w(B + 'ssm_a.weight'), s.b, s.z, s.cur, SLOTS, T, 24, 72)
+        targets = sum(((s.cur + 1 + j) % SLOTS) << (4 * j) for j in range(T))
+        k('nano_dp_step', 384 * 16, 64, S, s.co, s.a, s.w(B + 'ssm_dt.bias'), s.w(B + 'ssm_a.weight'), s.b, s.z, s.cur, targets, T, 24, 72)
         s.gemv(B + 'attn_gate.weight', s.x, s.a, 0, T); k('nano_dp_out', (24 * 16, T), (16, 1), s.z, s.a, s.w(B + 'ssm_norm.weight'), s.b, float(s.m.eps), 1536); s.gemv(B + 'attn_output.weight', s.b, s.y, 0, T)
     def keys(s, b, pos, T):
         """K, V und Indexschlüssel ablegen. Mehr braucht der MTP-Block für bestätigte Token nicht."""
@@ -102,7 +103,7 @@ class Spec(N.Net):
         out = []
         for b, z in sorted(s.st.items()):
             if s.m.kvh[b]: ix = s.c.read(z[2], s.rows * 128, np.uint16).reshape(-1, 128, 16).transpose(0, 2, 1).reshape(-1, 128)[:s.pos]; out += [*(N.kv_get(s.c.read(z[j], N.kv_bytes(s.rows, s.half), np.uint8), s.pos, s.half) for j in (0, 1)), ix]
-            else: h = s.c.read(z[0], 8 * 16896, np.uint32).reshape(8, 16896); out += [h[[(s.pos - j) % 8 for j in (1, 2, 3) if j <= s.pos]], s.c.read(z[1], 24 * 8192, np.uint32, at=s.cur * 4 * 24 * 8192)]
+            else: h = s.c.read(z[0], 12 * 16896, np.uint32).reshape(12, 16896); out += [h[[(s.pos - j) % 12 for j in (1, 2, 3) if j <= s.pos]], s.c.read(z[1], 24 * 8192, np.uint32, at=s.cur * 4 * 24 * 8192)]
         return out
 same = lambda a, b: len(a) == len(b) and all((x == y).all() for x, y in zip(a, b))
 

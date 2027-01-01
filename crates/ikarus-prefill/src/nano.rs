@@ -11,11 +11,11 @@ pub const TILE_ROWS: usize = 64;
 pub struct NanoKernels { up: Kernel, down: Kernel, dp: Kernel, attn: Kernel, _m: Module }
 
 impl NanoKernels {
-    /// `i4`: KV in vier Bit, sonst FP32.
-    pub fn load(d: &Device, i4: bool) -> Result<Self> {
+    /// `i4`: KV in vier Bit, sonst FP32. `columns`: down der Experten liegt spaltenweise.
+    pub fn load(d: &Device, i4: bool, columns: bool) -> Result<Self> {
         let m = d.module_native(include_bytes!(concat!(env!("OUT_DIR"), "/esimd_nano.bin")))?;
         let one = |n: &str| m.kernel(&format!("_ZTS{}{n}", n.len()));
-        Ok(NanoKernels { up: one("ik_nano_up")?, down: one("ik_nano_down")?, dp: one("ik_nano_dp")?, attn: one(if i4 { "ik_nano_attn_i4" } else { "ik_nano_attn_f32" })?, _m: m })
+        Ok(NanoKernels { up: one("ik_nano_up")?, down: one(if columns { "ik_nano_down_columns" } else { "ik_nano_down" })?, dp: one("ik_nano_dp")?, attn: one(if i4 { "ik_nano_attn_i4" } else { "ik_nano_attn_f32" })?, _m: m })
     }
 
     /// `count` Kacheln: `a` durch up, ReLU² und down nach `out`. `off`: Beginn von down im Experten.

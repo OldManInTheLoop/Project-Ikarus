@@ -1,3 +1,40 @@
+#pragma OPENCL EXTENSION cl_khr_fp16 : enable
+inline void fwht256_acc_qsa(float2 x[8], const uint lane) {
+    #pragma unroll
+    for (uint i = 0u; i < 8u; ++i) {
+        float a = x[i].x, b = x[i].y;
+        x[i].x = a + b; x[i].y = a - b;
+    }
+    #pragma unroll
+    for (uint bit = 1u; bit <= 8u; bit <<= 1u) {
+        bool hi = (lane & bit) != 0u;
+        #pragma unroll
+        for (uint i = 0u; i < 8u; ++i) {
+            float yx = intel_sub_group_shuffle_xor(x[i].x, bit);
+            float yy = intel_sub_group_shuffle_xor(x[i].y, bit);
+            x[i].x = hi ? (yx - x[i].x) : (x[i].x + yx);
+            x[i].y = hi ? (yy - x[i].y) : (x[i].y + yy);
+        }
+    }
+    #pragma unroll
+    for (uint i = 0u; i < 8u; i += 2u) {
+        float2 a = x[i], b = x[i + 1u];
+        x[i] = a + b; x[i + 1u] = a - b;
+    }
+    #pragma unroll
+    for (uint base = 0u; base < 8u; base += 4u) {
+        #pragma unroll
+        for (uint j = 0u; j < 2u; ++j) {
+            float2 a = x[base + j], b = x[base + j + 2u];
+            x[base + j] = a + b; x[base + j + 2u] = a - b;
+        }
+    }
+    #pragma unroll
+    for (uint j = 0u; j < 4u; ++j) {
+        float2 a = x[j], b = x[j + 4u];
+        x[j] = a + b; x[j + 4u] = a - b;
+    }
+}
 // Query-Köpfe je KV-Kopf: Qwen4 8, Flash-Next 12. K und V laden immer die Untergruppen 0..3 und 4..7.
 #ifdef FLASH_NEXT
 #define POOL_QH 12u
@@ -75,14 +112,14 @@ kernel void prefill_pool(global const float *qg,global const uchar *history,
         // 8 Subgroups laden 4 Tokens (sg 0..3 -> K, sg 4..7 -> V), 16 Lanes x 8 B = 128 B koalesziert
         const uint tt = sg & 3u;
         const uint tok = 4u * g + tt;
-        global const uchar *p = history + (size_t)tok * 528ul;
+        global const uchar *p = history + (size_t)tok * 520ul;
         const uchar8 chunk = vload8(lane, p + ((sg < 4u) ? k_off : v_off));
         if (sg < 4u) {
             vstore8(chunk, lane, &k_slm[tt][0]);
             if (lane == 0u) {
-                global const float *s = (global const float *)(p + 512u) + kvh;
-                sk_slm[tt] = s[0] * 0.0625f;
-                sv_slm[tt] = s[2];
+                global const half *s = (global const half *)(p + 512u) + kvh;
+                sk_slm[tt] = vload_half(0, s) * 0.0625f;
+                sv_slm[tt] = vload_half(2, s);
             }
         } POOL_LOAD_V {
             vstore8(chunk, lane, &v_slm[tt][0]);
@@ -122,14 +159,14 @@ kernel void prefill_pool(global const float *qg,global const uchar *history,
         const uint tt = sg & 3u;
         if (tt < tail_n) {
             const uint tok = 4u * full + tt;
-            global const uchar *p = history + (size_t)tok * 528ul;
+            global const uchar *p = history + (size_t)tok * 520ul;
             const uchar8 chunk = vload8(lane, p + ((sg < 4u) ? k_off : v_off));
             if (sg < 4u) {
                 vstore8(chunk, lane, &k_slm[tt][0]);
                 if (lane == 0u) {
-                    global const float *s = (global const float *)(p + 512u) + kvh;
-                    sk_slm[tt] = s[0] * 0.0625f;
-                    sv_slm[tt] = s[2];
+                    global const half *s = (global const half *)(p + 512u) + kvh;
+                    sk_slm[tt] = vload_half(0, s) * 0.0625f;
+                    sv_slm[tt] = vload_half(2, s);
                 }
             } POOL_LOAD_V {
                 vstore8(chunk, lane, &v_slm[tt][0]);
@@ -156,6 +193,8 @@ kernel void prefill_pool(global const float *qg,global const uchar *history,
         }
     }
 
+    fwht256_acc_qsa(acc, lane);
+    sum *= 16.0f;
     if (!valid) sum = NAN;
     #pragma unroll
     for (uint i = 0u; i < 8u; ++i) {
@@ -235,14 +274,14 @@ kernel void prefill_pool_decode_split(
 
         const uint tt = sg & 3u;
         const uint tok = 4u * g + tt;
-        global const uchar *p = history + (size_t)tok * 528ul;
+        global const uchar *p = history + (size_t)tok * 520ul;
         const uchar8 chunk = vload8(lane, p + ((sg < 4u) ? k_off : v_off));
         if (sg < 4u) {
             vstore8(chunk, lane, &k_slm[tt][0]);
             if (lane == 0u) {
-                global const float *s = (global const float *)(p + 512u) + kvh;
-                sk_slm[tt] = s[0] * 0.0625f;
-                sv_slm[tt] = s[2];
+                global const half *s = (global const half *)(p + 512u) + kvh;
+                sk_slm[tt] = vload_half(0, s) * 0.0625f;
+                sv_slm[tt] = vload_half(2, s);
             }
         } POOL_LOAD_V {
             vstore8(chunk, lane, &v_slm[tt][0]);
@@ -280,14 +319,14 @@ kernel void prefill_pool_decode_split(
         const uint tt = sg & 3u;
         if (tt < tail_n) {
             const uint tok = 4u * full + tt;
-            global const uchar *p = history + (size_t)tok * 528ul;
+            global const uchar *p = history + (size_t)tok * 520ul;
             const uchar8 chunk = vload8(lane, p + ((sg < 4u) ? k_off : v_off));
             if (sg < 4u) {
                 vstore8(chunk, lane, &k_slm[tt][0]);
                 if (lane == 0u) {
-                    global const float *s = (global const float *)(p + 512u) + kvh;
-                    sk_slm[tt] = s[0] * 0.0625f;
-                    sv_slm[tt] = s[2];
+                    global const half *s = (global const half *)(p + 512u) + kvh;
+                    sk_slm[tt] = vload_half(0, s) * 0.0625f;
+                    sv_slm[tt] = vload_half(2, s);
                 }
             } POOL_LOAD_V {
                 vstore8(chunk, lane, &v_slm[tt][0]);
@@ -399,14 +438,14 @@ kernel void prefill_pool_decode_split_batch(
 
         const uint tt = sg & 3u;
         const uint tok = 4u * g + tt;
-        global const uchar *p = history + (size_t)tok * 528ul;
+        global const uchar *p = history + (size_t)tok * 520ul;
         const uchar8 chunk = vload8(lane, p + ((sg < 4u) ? k_off : v_off));
         if (sg < 4u) {
             vstore8(chunk, lane, &k_slm[tt][0]);
             if (lane == 0u) {
-                global const float *s = (global const float *)(p + 512u) + kvh;
-                sk_slm[tt] = s[0] * 0.0625f;
-                sv_slm[tt] = s[2];
+                global const half *s = (global const half *)(p + 512u) + kvh;
+                sk_slm[tt] = vload_half(0, s) * 0.0625f;
+                sv_slm[tt] = vload_half(2, s);
             }
         } POOL_LOAD_V {
             vstore8(chunk, lane, &v_slm[tt][0]);
@@ -446,14 +485,14 @@ kernel void prefill_pool_decode_split_batch(
         const uint tt = sg & 3u;
         if (tt < tail_n) {
             const uint tok = 4u * full + tt;
-            global const uchar *p = history + (size_t)tok * 528ul;
+            global const uchar *p = history + (size_t)tok * 520ul;
             const uchar8 chunk = vload8(lane, p + ((sg < 4u) ? k_off : v_off));
             if (sg < 4u) {
                 vstore8(chunk, lane, &k_slm[tt][0]);
                 if (lane == 0u) {
-                    global const float *s = (global const float *)(p + 512u) + kvh;
-                    sk_slm[tt] = s[0] * 0.0625f;
-                    sv_slm[tt] = s[2];
+                    global const half *s = (global const half *)(p + 512u) + kvh;
+                    sk_slm[tt] = vload_half(0, s) * 0.0625f;
+                    sv_slm[tt] = vload_half(2, s);
                 }
             } POOL_LOAD_V {
                 vstore8(chunk, lane, &v_slm[tt][0]);
@@ -563,7 +602,7 @@ kernel void prefill_pool_decode_split_fast(
 
         const uint tt = sg & 3u;
         const uint tok = 4u * g + tt;
-        global const uchar *p = history + (size_t)tok * 528ul;
+        global const uchar *p = history + (size_t)tok * 520ul;
         const uchar8 chunk = vload8(lane, p + ((sg < 4u) ? k_off : v_off));
         if (sg < 4u) {
             vstore8(chunk, lane, &k_slm[buf][tt][0]);
@@ -609,7 +648,7 @@ kernel void prefill_pool_decode_split_fast(
         const uint tt = sg & 3u;
         if (tt < tail_n) {
             const uint tok = 4u * full + tt;
-            global const uchar *p = history + (size_t)tok * 528ul;
+            global const uchar *p = history + (size_t)tok * 520ul;
             const uchar8 chunk = vload8(lane, p + ((sg < 4u) ? k_off : v_off));
             if (sg < 4u) {
                 vstore8(chunk, lane, &k_slm[0][tt][0]);
@@ -724,7 +763,7 @@ kernel void prefill_pool_decode_split_batch_fast(
 
         const uint tt = sg & 3u;
         const uint tok = 4u * g + tt;
-        global const uchar *p = history + (size_t)tok * 528ul;
+        global const uchar *p = history + (size_t)tok * 520ul;
         const uchar8 chunk = vload8(lane, p + ((sg < 4u) ? k_off : v_off));
         if (sg < 4u) {
             vstore8(chunk, lane, &k_slm[buf][tt][0]);
@@ -772,7 +811,7 @@ kernel void prefill_pool_decode_split_batch_fast(
         const uint tt = sg & 3u;
         if (tt < tail_n) {
             const uint tok = 4u * full + tt;
-            global const uchar *p = history + (size_t)tok * 528ul;
+            global const uchar *p = history + (size_t)tok * 520ul;
             const uchar8 chunk = vload8(lane, p + ((sg < 4u) ? k_off : v_off));
             if (sg < 4u) {
                 vstore8(chunk, lane, &k_slm[0][tt][0]);
@@ -856,6 +895,8 @@ kernel void prefill_pool_decode_reduce(
         }
     }
 
+    fwht256_acc_qsa(acc, lane);
+    sum *= 16.0f;
     #pragma unroll
     for (uint i = 0u; i < 8u; ++i) {
         const float2 gate = vload2(16u * i + lane, qg + 256u);
@@ -908,6 +949,50 @@ kernel void prefill_pool_decode_reduce_fast(
         acc1 = acc1 * old + a1 * cur;
     }
 
+    // Stages 0..4 within each float2 + across 16 lanes of this subgroup
+    {
+        float a = acc0.x, b = acc0.y; acc0.x = a + b; acc0.y = a - b;
+        a = acc1.x; b = acc1.y; acc1.x = a + b; acc1.y = a - b;
+        #pragma unroll
+        for (uint bit = 1u; bit <= 8u; bit <<= 1u) {
+            bool hi = (lane & bit) != 0u;
+            float y0x = intel_sub_group_shuffle_xor(acc0.x, bit);
+            float y0y = intel_sub_group_shuffle_xor(acc0.y, bit);
+            float y1x = intel_sub_group_shuffle_xor(acc1.x, bit);
+            float y1y = intel_sub_group_shuffle_xor(acc1.y, bit);
+            acc0.x = hi ? (y0x - acc0.x) : (acc0.x + y0x);
+            acc0.y = hi ? (y0y - acc0.y) : (acc0.y + y0y);
+            acc1.x = hi ? (y1x - acc1.x) : (acc1.x + y1x);
+            acc1.y = hi ? (y1y - acc1.y) : (acc1.y + y1y);
+        }
+        // Stage 5 (stride 32): between acc0 (i0) and acc1 (i1)
+        float2 t0 = acc0 + acc1, t1 = acc0 - acc1;
+        acc0 = t0; acc1 = t1;
+    }
+    __local float2 sm_vh[8][16];
+    sm_vh[i0][lane] = acc0;
+    sm_vh[i1][lane] = acc1;
+    barrier(CLK_LOCAL_MEM_FENCE);
+    // Stage 6 (stride 64: xor 2 in i) & Stage 7 (stride 128: xor 4 in i)
+    {
+        float2 p0 = sm_vh[i0 ^ 2u][lane];
+        float2 p1 = sm_vh[i1 ^ 2u][lane];
+        bool hi6 = (sg & 1u) != 0u;
+        acc0 = hi6 ? (p0 - acc0) : (acc0 + p0);
+        acc1 = hi6 ? (p1 - acc1) : (acc1 + p1);
+    }
+    barrier(CLK_LOCAL_MEM_FENCE);
+    sm_vh[i0][lane] = acc0;
+    sm_vh[i1][lane] = acc1;
+    barrier(CLK_LOCAL_MEM_FENCE);
+    {
+        float2 p0 = sm_vh[i0 ^ 4u][lane];
+        float2 p1 = sm_vh[i1 ^ 4u][lane];
+        bool hi7 = (sg & 2u) != 0u;
+        acc0 = hi7 ? (p0 - acc0) : (acc0 + p0);
+        acc1 = hi7 ? (p1 - acc1) : (acc1 + p1);
+    }
+    sum *= 16.0f;
     const float2 gate0 = vload2(16u * i0 + lane, qg + 256u);
     const float2 gate1 = vload2(16u * i1 + lane, qg + 256u);
     vstore2((acc0 / sum) / (1.0f + exp(-gate0)), 16u * i0 + lane, out);
@@ -1074,20 +1159,22 @@ kernel void prefill_qsa(global const float *qg,global const uchar *history,
         acc[i]=(float2)0;
     }
     float m=-INFINITY, sum=0;
-    for(uint t=0;t<count && t<(stride-4)/528;t++){
-        __global const uchar *p=history+4+t*528;
-        __global const float *s=(__global const float*)(p+512)+h/8;
+    for(uint t=0;t<count && t<(stride-4)/520;t++){
+        __global const uchar *p=history+4+t*520;
+        __global const half *s=(__global const half*)(p+512)+h/8;
         p+=128*(h/8)+lane;
         float d=0;
         #pragma unroll
         for(uint i=0;i<8;i++) d+=dot(q[i],pair4(p[16*i]));
-        float score=sub_group_reduce_add(d)*(s[0]*0.0625f);
+        float score=sub_group_reduce_add(d)*(vload_half(0,s)*0.0625f);
         float next=fmax(m,score),old=exp(m-next),w=exp(score-next);
         sum=sum*old+w;
         m=next;
         #pragma unroll
-        for(uint i=0;i<8;i++) acc[i]=acc[i]*old+(s[2]*w)*pair4(p[256+16*i]);
+        for(uint i=0;i<8;i++) acc[i]=acc[i]*old+(vload_half(2,s)*w)*pair4(p[256+16*i]);
     }
+    fwht256_acc_qsa(acc, lane);
+    sum *= 16.0f;
     #pragma unroll
     for(uint i=0;i<8;i++){
         float2 gate=vload2(16*i+lane,qg+256);

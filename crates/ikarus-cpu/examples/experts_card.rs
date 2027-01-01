@@ -64,7 +64,7 @@ fn main() {
             top = top.max(b.abs());
         } } }
         println!("{name:<24} {same:>6}/{}      {:.1e}", 20 * K, worst / top);
-        bad |= !(worst / top < 2e-6);
+        bad |= same != 20 * K;
         unsafe { for p in [pm, px, pr, mid, out, h.ptr as *mut c_void] { d.free(p).unwrap(); } }
     }
     println!("{}", if bad { "FEHLER" } else { "BESTANDEN" });

@@ -37,6 +37,34 @@ static constexpr uint32_t QH = 24;
 static constexpr uint32_t QH = 16;
 #define IK_HEADS(item) const uint32_t kvh = item.get_group(1), head0 = 8 * kvh
 #endif
+
+template <int HALF>
+ESIMD_INLINE SYCL_ESIMD_FUNCTION simd<float, 256> fwht_stage_256(simd<float, 256> v) {
+    constexpr int BLOCKS = 256 / (2 * HALF);
+    auto m = v.template bit_cast_view<float, BLOCKS, 2 * HALF>();
+    simd<float, 128> a = m.template select<BLOCKS, 1, HALF, 1>(0, 0).template bit_cast_view<float>();
+    simd<float, 128> b = m.template select<BLOCKS, 1, HALF, 1>(0, HALF).template bit_cast_view<float>();
+    simd<float, 128> s = a + b;
+    simd<float, 128> d = a - b;
+    simd<float, 256> out;
+    auto mo = out.template bit_cast_view<float, BLOCKS, 2 * HALF>();
+    mo.template select<BLOCKS, 1, HALF, 1>(0, 0) = s.template bit_cast_view<float, BLOCKS, HALF>();
+    mo.template select<BLOCKS, 1, HALF, 1>(0, HALF) = d.template bit_cast_view<float, BLOCKS, HALF>();
+    return out;
+}
+
+ESIMD_INLINE SYCL_ESIMD_FUNCTION simd<float, 256> fwht256_simd(simd<float, 256> v) {
+    v = fwht_stage_256<1>(v);
+    v = fwht_stage_256<2>(v);
+    v = fwht_stage_256<4>(v);
+    v = fwht_stage_256<8>(v);
+    v = fwht_stage_256<16>(v);
+    v = fwht_stage_256<32>(v);
+    v = fwht_stage_256<64>(v);
+    v = fwht_stage_256<128>(v);
+    return v * 0.0625f;
+}
+
 struct ik_esimd_pool_dpas_dense {
     const float *qg;
     const uint8_t *history;
@@ -69,10 +97,10 @@ struct ik_esimd_pool_dpas_dense {
         v_offs32.select<16, 1>(16) = simd<uint32_t, 16>(0, 4) + (slm_base + V_SLM_OFF + 512 + tp * 64 + t_hi * 2);
 
         if (has_tok) {
-            const uint8_t *p = history + (size_t)tok * 528;
-            const float *s_ptr = reinterpret_cast<const float *>(p + 512) + kvh;
-            float sk = s_ptr[0] * 0.0625f;
-            float sv = s_ptr[2];
+            const uint8_t *p = history + (size_t)tok * 520;
+            const sycl::half *s_ptr = reinterpret_cast<const sycl::half *>(p + 512) + kvh;
+            float sk = float(s_ptr[0]) * 0.0625f;
+            float sv = float(s_ptr[2]);
             uint32_t st4 = *reinterpret_cast<const uint32_t *>(status + (size_t)tok * 4);
             slm_scalar_store<float>(slm_base + SK_SLM_OFF + tid * 4, sk);
             slm_scalar_store<uint32_t>(slm_base + OK_SLM_OFF + tid * 4, (st4 == 0u) ? 1u : 0u);
@@ -236,10 +264,16 @@ struct ik_esimd_pool_dpas_dense {
                 float inv_l = valid_r ? (1.0f / float(l_vec[qh])) : __builtin_nanf("");
                 const float *gptr = qg + (size_t)(QH * r + head0 + qh) * 512 + 256;
                 float *optr = out + (size_t)(QH * r + head0 + qh) * 256;
+                simd<float, 256> o_full;
+                #pragma unroll
+                for (int dc = 0; dc < 16; ++dc) {
+                    o_full.select<16, 1>(dc * 16) = o_acc[dc].select<16, 1>(qh * 16);
+                }
+                o_full = fwht256_simd(o_full) * inv_l;
                 #pragma unroll
                 for (int dc = 0; dc < 16; ++dc) {
                     simd<float, 16> gv = block_load<float, 16>(gptr + dc * 16);
-                    simd<float, 16> ov = (o_acc[dc].select<16, 1>(qh * 16) * inv_l) / (1.0f + exp(-gv));
+                    simd<float, 16> ov = o_full.select<16, 1>(dc * 16) / (1.0f + exp(-gv));
                     block_store<float, 16>(optr + dc * 16, ov);
                 }
             }
@@ -272,7 +306,7 @@ ESIMD_INLINE SYCL_ESIMD_FUNCTION simd<float, 8> falten(simd<float, 128> v) {
 // Token `tok` für beide Lesezugriffe von coop_load_kv_tile in L1 und L2 anfordern.
 ESIMD_INLINE SYCL_ESIMD_FUNCTION void vorausladen(const uint8_t *history, uint32_t k_off, uint32_t v_off, uint32_t tok) {
     properties pr{cache_hint_L1<cache_hint::cached>, cache_hint_L2<cache_hint::cached>};
-    const uint8_t *p = history + (size_t)tok * 528;
+    const uint8_t *p = history + (size_t)tok * 520;
     prefetch<uint32_t, 32>(reinterpret_cast<const uint32_t *>(p + k_off), pr);
     prefetch<uint32_t, 32>(reinterpret_cast<const uint32_t *>(p + v_off), pr);
 }
@@ -353,10 +387,10 @@ struct ik_esimd_pool_dpas_sparse_mrq {
         v_offs32.select<16, 1>(16) = simd<uint32_t, 16>(0, 4) + (slm_base + V_SLM_OFF + 512 + tp * 64 + t_hi * 2);
 
         if (has_tok) {
-            const uint8_t *p = history + (size_t)tok * 528;
-            const float *s_ptr = reinterpret_cast<const float *>(p + 512) + kvh;
-            float sk = s_ptr[0] * 0.0625f;
-            float sv = s_ptr[2];
+            const uint8_t *p = history + (size_t)tok * 520;
+            const sycl::half *s_ptr = reinterpret_cast<const sycl::half *>(p + 512) + kvh;
+            float sk = float(s_ptr[0]) * 0.0625f;
+            float sv = float(s_ptr[2]);
             uint32_t st4 = *reinterpret_cast<const uint32_t *>(status + (size_t)tok * 4);
             slm_scalar_store<float>(slm_base + SK_SLM_OFF + tid * 4, sk);
             slm_scalar_store<uint32_t>(slm_base + OK_SLM_OFF + tid * 4, (st4 == 0u) ? 1u : 0u);
@@ -563,10 +597,16 @@ struct ik_esimd_pool_dpas_sparse_mrq {
                 float inv_l = valid_r ? (1.0f / float(l_vec[qh])) : __builtin_nanf("");
                 const float *gptr = qg + (size_t)(QH * r + head0 + qh) * 512 + 256;
                 float *optr = out + (size_t)(QH * r + head0 + qh) * 256;
+                simd<float, 256> o_full;
+                #pragma unroll
+                for (int dc = 0; dc < 16; ++dc) {
+                    o_full.select<16, 1>(dc * 16) = o_acc[dc].select<16, 1>(qh * 16);
+                }
+                o_full = fwht256_simd(o_full) * inv_l;
                 #pragma unroll
                 for (int dc = 0; dc < 16; ++dc) {
                     simd<float, 16> gv = block_load<float, 16>(gptr + dc * 16);
-                    simd<float, 16> ov = (o_acc[dc].select<16, 1>(qh * 16) * inv_l) / (1.0f + exp(-gv));
+                    simd<float, 16> ov = o_full.select<16, 1>(dc * 16) / (1.0f + exp(-gv));
                     block_store<float, 16>(optr + dc * 16, ov);
                 }
             }
@@ -611,10 +651,10 @@ struct ik_esimd_pool_dpas_sparse_1q {
         uint32_t tok
     ) const {
         if (has_tok) {
-            const uint8_t *p = history + (size_t)tok * 528;
-            const float *s_ptr = reinterpret_cast<const float *>(p + 512) + kvh;
-            float sk = s_ptr[0] * 0.0625f;
-            float sv = s_ptr[2];
+            const uint8_t *p = history + (size_t)tok * 520;
+            const sycl::half *s_ptr = reinterpret_cast<const sycl::half *>(p + 512) + kvh;
+            float sk = float(s_ptr[0]) * 0.0625f;
+            float sv = float(s_ptr[2]);
             uint32_t st4 = *reinterpret_cast<const uint32_t *>(status + (size_t)tok * 4);
             slm_scalar_store<float>(SK_SLM_OFF + tid * 4, sk);
             slm_scalar_store<uint32_t>(OK_SLM_OFF + tid * 4, (st4 == 0u) ? 1u : 0u);
@@ -636,9 +676,10 @@ struct ik_esimd_pool_dpas_sparse_1q {
             simd<uint8_t, 128> vb = block_load<uint8_t, 128>(p + v_off);
             simd<float, 128> v_lo_f = simd<float, 128>(simd<int32_t, 128>((vb & uint8_t(15)) ^ uint8_t(8)) - 8) * sv;
             simd<float, 128> v_hi_f = simd<float, 128>(simd<int32_t, 128>((vb >> 4) ^ uint8_t(8)) - 8) * sv;
-            simd<sycl::half, 256> v_h;
-            v_h.select<128, 2>(0) = v_lo_f;
-            v_h.select<128, 2>(1) = v_hi_f;
+            simd<float, 256> v_f;
+            v_f.select<128, 2>(0) = v_lo_f;
+            v_f.select<128, 2>(1) = v_hi_f;
+            simd<sycl::half, 256> v_h = fwht256_simd(v_f);
             const uint32_t tp = tid >> 1;
             const uint32_t t_hi = tid & 1;
             simd<uint32_t, 16> v_offs(0, 4);
@@ -846,10 +887,10 @@ struct ik_esimd_pool_dpas_sparse_4q {
         uint32_t tok
     ) const {
         if (has_tok) {
-            const uint8_t *p = history + (size_t)tok * 528;
-            const float *s_ptr = reinterpret_cast<const float *>(p + 512) + kvh;
-            float sk = s_ptr[0] * 0.0625f;
-            float sv = s_ptr[2];
+            const uint8_t *p = history + (size_t)tok * 520;
+            const sycl::half *s_ptr = reinterpret_cast<const sycl::half *>(p + 512) + kvh;
+            float sk = float(s_ptr[0]) * 0.0625f;
+            float sv = float(s_ptr[2]);
             uint32_t st4 = *reinterpret_cast<const uint32_t *>(status + (size_t)tok * 4);
             slm_scalar_store<float>(SK_SLM_OFF + tid * 4, sk);
             slm_scalar_store<uint32_t>(OK_SLM_OFF + tid * 4, (st4 == 0u) ? 1u : 0u);
@@ -871,9 +912,10 @@ struct ik_esimd_pool_dpas_sparse_4q {
             simd<uint8_t, 128> vb = block_load<uint8_t, 128>(p + v_off);
             simd<float, 128> v_lo_f = simd<float, 128>(simd<int32_t, 128>((vb & uint8_t(15)) ^ uint8_t(8)) - 8) * sv;
             simd<float, 128> v_hi_f = simd<float, 128>(simd<int32_t, 128>((vb >> 4) ^ uint8_t(8)) - 8) * sv;
-            simd<sycl::half, 256> v_h;
-            v_h.select<128, 2>(0) = v_lo_f;
-            v_h.select<128, 2>(1) = v_hi_f;
+            simd<float, 256> v_f;
+            v_f.select<128, 2>(0) = v_lo_f;
+            v_f.select<128, 2>(1) = v_hi_f;
+            simd<sycl::half, 256> v_h = fwht256_simd(v_f);
             const uint32_t tp = tid >> 1;
             const uint32_t t_hi = tid & 1;
             simd<uint32_t, 16> v_offs(0, 4);
@@ -1139,10 +1181,10 @@ struct ik_esimd_pool_dpas_sparse_mrq_i8 {
         const uint32_t ok_base = (sub == 0u) ? OK0_SLM_OFF : OK1_SLM_OFF;
 
         if (has_tok) {
-            const uint8_t *p = history + (size_t)tok * 528;
-            const float *s_ptr = reinterpret_cast<const float *>(p + 512) + kvh;
-            float sk = s_ptr[0] * 0.0625f;
-            float sv = s_ptr[2];
+            const uint8_t *p = history + (size_t)tok * 520;
+            const sycl::half *s_ptr = reinterpret_cast<const sycl::half *>(p + 512) + kvh;
+            float sk = float(s_ptr[0]) * 0.0625f;
+            float sv = float(s_ptr[2]);
             uint32_t st4 = *reinterpret_cast<const uint32_t *>(status + (size_t)tok * 4);
             slm_scalar_store<float>(sk_base + tid * 4, sk);
             slm_scalar_store<uint32_t>(ok_base + tid * 4, (st4 == 0u) ? 1u : 0u);
@@ -1364,10 +1406,16 @@ struct ik_esimd_pool_dpas_sparse_mrq_i8 {
                 float inv_l = valid_r ? (1.0f / float(l_vec[qh])) : __builtin_nanf("");
                 const float *gptr = qg + (size_t)(16 * r + kvh * 8 + qh) * 512 + 256;
                 float *optr = out + (size_t)(16 * r + kvh * 8 + qh) * 256;
+                simd<float, 256> o_full;
+                #pragma unroll
+                for (int dc = 0; dc < 16; ++dc) {
+                    o_full.select<16, 1>(dc * 16) = o_acc[dc].select<16, 1>(qh * 16);
+                }
+                o_full = fwht256_simd(o_full) * inv_l;
                 #pragma unroll
                 for (int dc = 0; dc < 16; ++dc) {
                     simd<float, 16> gv = block_load<float, 16>(gptr + dc * 16);
-                    simd<float, 16> ov = (o_acc[dc].select<16, 1>(qh * 16) * inv_l) / (1.0f + exp(-gv));
+                    simd<float, 16> ov = o_full.select<16, 1>(dc * 16) / (1.0f + exp(-gv));
                     block_store<float, 16>(optr + dc * 16, ov);
                 }
             }
@@ -1419,10 +1467,10 @@ struct ik_esimd_pool_decode_split_dpas {
         uint32_t v_off
     ) {
         if (has_tok && grp_ok) {
-            const uint8_t *p = history + (size_t)tok * 528;
-            const float *s_ptr = reinterpret_cast<const float *>(p + 512) + kvh;
-            float sk = s_ptr[0] * 0.0625f;
-            float sv = s_ptr[2];
+            const uint8_t *p = history + (size_t)tok * 520;
+            const sycl::half *s_ptr = reinterpret_cast<const sycl::half *>(p + 512) + kvh;
+            float sk = float(s_ptr[0]) * 0.0625f;
+            float sv = float(s_ptr[2]);
             uint32_t ok = 1u;
             if (status != nullptr) {
                 uint32_t st4 = *reinterpret_cast<const uint32_t *>(status + (size_t)tok * 4);
@@ -1622,7 +1670,7 @@ struct ik_esimd_pool_decode_split_dpas {
                     if (pgi < g_end) {
                         const uint32_t pg = row_groups[pgi];
                         if (pg < full) {
-                            const uint8_t *pp = history + (size_t)(4u * pg + (slot & 3u)) * 528u;
+                            const uint8_t *pp = history + (size_t)(4u * pg + (slot & 3u)) * 520u;
                             prefetch<uint32_t, 32>(reinterpret_cast<const uint32_t *>(pp + k_off), pf_props);
                             prefetch<uint32_t, 32>(reinterpret_cast<const uint32_t *>(pp + v_off), pf_props);
                         }
@@ -1740,7 +1788,7 @@ struct ik_esimd_pool_decode_split_s_dpas {
                     if (pgi < g_end) {
                         const uint32_t pg = row_groups[pgi];
                         if (pg < full) {
-                            const uint8_t *pp = history + (size_t)(4u * pg + (slot & 3u)) * 528u;
+                            const uint8_t *pp = history + (size_t)(4u * pg + (slot & 3u)) * 520u;
                             prefetch<uint32_t, 32>(reinterpret_cast<const uint32_t *>(pp + k_off), pf_props);
                             prefetch<uint32_t, 32>(reinterpret_cast<const uint32_t *>(pp + v_off), pf_props);
                         }

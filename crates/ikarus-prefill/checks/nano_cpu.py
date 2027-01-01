@@ -68,7 +68,7 @@ class Pre:
     def pack(s, y, a, M, K, act=0): s.c('pre_pack', (K, up(M, 8) // 8), (16, 1), y, a, M, K, act)
     def state(s, b):
         if b not in s.st:
-            f = s.c.buf; s.st[b] = [f(N.kv_bytes(s.rows, s.half)), f(N.kv_bytes(s.rows, s.half)), f(s.rows * 256)] if s.m.kvh[b] else [f(32 * 16896), f(4 * 24 * 64 * 128)]
+            f = s.c.buf; s.st[b] = [f(N.kv_bytes(s.rows, s.half)), f(N.kv_bytes(s.rows, s.half)), f(s.rows * 256)] if s.m.kvh[b] else [f(48 * 16896), f(4 * 24 * 64 * 128)]
         return s.st[b]
     def dp(s, b, a, y, pos, M):
         B = f'blk.{b}.'; hist, S = s.state(b); k = s.c
@@ -162,7 +162,7 @@ def chain(half):
 def handover(half):
     """Fünf Token über den Prefill, das sechste mit den Decode-Kernen auf dem übergebenen Zustand."""
     s = Pre(half, 5); s.open(N.GGUF); gold = json.load(open(N.R_DIR + '/golden_france.json')); g = s.f; e = embed(g, gold['ids']); X = s.c.buf(np.repeat(e[:5, None], 3, 1).ravel()); s.trunk(X, 0, 5)
-    n = N.Net(half, s.rows); n.open(N.GGUF); kv = N.kv_bytes(s.rows, half) // 4; size = lambda b: (kv, kv, s.rows * 64) if s.m.kvh[b] else (8 * 16896, 24 * 64 * 128)
+    n = N.Net(half, s.rows); n.open(N.GGUF); kv = N.kv_bytes(s.rows, half) // 4; size = lambda b: (kv, kv, s.rows * 64) if s.m.kvh[b] else (12 * 16896, 24 * 64 * 128)
     for b in s.st:
         for src, dst, k in zip(s.st[b], n.state(b), size(b)): n.c.put(dst, s.c.read(src, k, np.uint32), np.uint32)
     x = n.c.buf(np.tile(e[5], 3)); n.trunk(x, 5); n.rms(x, n.w('hc_head_read.weight'), n.w('output_norm.weight'), n.x, 3, 3072); lo = s.m.head(n.c.read(n.x, 3072)[None])[0]; want = gold['top5'][5]; o = np.argsort(-lo, kind='stable')[:5]
@@ -206,13 +206,13 @@ def art(half):
     """Bitgleichheit der FP32-Teile mit dem Decode, Pack-Formate, Kacheln über 256 Zeilen, Attention über 2048 Positionen."""
     rng = np.random.default_rng(3); T = 40; s = Pre(half, T, 5200); k = s.c; f = lambda n: k.buf(4 * n)
     # DeltaProduct: 40 Zeilen am Stück und geteilt gegen 40 Decode-Schritte
-    pr = rng.normal(size=(T, 18528)).astype(np.float32); cw = k.buf(rng.normal(size=(16896, 4)) * .5); dt, a, w = k.buf(rng.normal(size=24)), k.buf(-np.abs(rng.normal(size=24)) * .1), k.buf(rng.normal(size=1536)); hist, S, co, o, y = f(8 * 16896), f(24 * 8192), f(16896), f(1536), f(1536); want = []; dec = []
+    pr = rng.normal(size=(T, 18528)).astype(np.float32); cw = k.buf(rng.normal(size=(16896, 4)) * .5); dt, a, w = k.buf(rng.normal(size=24)), k.buf(-np.abs(rng.normal(size=24)) * .1), k.buf(rng.normal(size=1536)); hist, S, co, o, y = f(12 * 16896), f(24 * 8192), f(16896), f(1536), f(1536); want = []; dec = []
     for t in range(T):
         p = k.buf(pr[t, :16896]); al, be, ga = k.buf(pr[t, 18432:18456]), k.buf(pr[t, 18456:]), k.buf(pr[t, 16896:18432])
-        k('nano_dp_conv', 16896, 64, p, cw, hist, co, t); k('nano_dp_unit', 96 * 16, 64, co); k('nano_dp_step', 384 * 16, 64, S, co, al, dt, a, be, o, 0, 1, 1, 24, 72); dec.append(k.read(o, 1536)); k('nano_dp_out', 24 * 16, 64, o, ga, w, y, 1e-5, 1536); want.append(k.read(y, 1536)); k.free(p, al, be, ga)
-    ring = lambda b: k.read(b, 8 * 16896).reshape(8, -1)[[(T - j) % 8 for j in (1, 2, 3)]]   # nur diese drei Zeilen liest noch jemand
+        k('nano_dp_conv', 16896, 64, p, cw, hist, co, t); k('nano_dp_unit', 96 * 16, 64, co); k('nano_dp_step', 384 * 16, 64, S, co, al, dt, a, be, o, 0, 0, 1, 24, 72); dec.append(k.read(o, 1536)); k('nano_dp_out', 24 * 16, 64, o, ga, w, y, 1e-5, 1536); want.append(k.read(y, 1536)); k.free(p, al, be, ga)
+    ring = lambda b: k.read(b, 12 * 16896).reshape(12, -1)[[(T - j) % 12 for j in (1, 2, 3)]]   # nur diese drei Zeilen liest noch jemand
     for cut in ([(0, T)], [(0, 1), (1, 3), (3, 20), (20, T)]):
-        h2, S2 = f(8 * 16896), f(24 * 8192); got = []; go = []
+        h2, S2 = f(12 * 16896), f(24 * 8192); got = []; go = []
         for p, q in cut:
             M = q - p; k.put(s.pr, pr[p:q]); k('pre_dp_mix', (132 * 16, M), (16, 1), s.pr, cw, h2, s.co, p); k('pre_dp_hist', (16896, min(M, 3)), (16, 1), s.pr, h2, p, M); k('pre_dp_step', 768 * 16, 64, S2, s.co, s.pr, dt, a, s.o, M); go.append(k.read(s.o, M * 1536).reshape(M, 1536))
             k('pre_dp_out', (24 * 16, M), (16, 1), s.o, s.pr, w, s.sa, 1e-5); m8 = up(M, 8); got.append(k.read(s.sa, m8 * 1536, H).reshape(m8 // 8, 96, 8, 16).transpose(0, 2, 1, 3).reshape(m8, 1536)[:M])

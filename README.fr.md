@@ -9,7 +9,7 @@
   <a href="README.it.md">Italiano</a>
 </p>
 
-<h1 align="center">Project: Ikarus — <code>v0.1.1</code></h1>
+<h1 align="center">Project: Ikarus — <code>v0.1.2</code></h1>
 
 <p align="center">
   <strong>Serveur d'inférence LLM écrit en Rust de zéro, conçu exclusivement pour les GPU Intel Arc Pro B70 &amp; B60</strong><br>
@@ -34,7 +34,7 @@
 
 > **Périmètre plateforme & matériel :** Ikarus fonctionne **uniquement sous Linux (`x86_64`)** (Windows et macOS ne sont ni pris en charge ni prévus) et vise **uniquement les cartes Intel Arc Pro B70 et Intel Arc Pro B60**, car ce sont les seuls GPU dont je dispose pour développer et tester. Les deux cartes (**Intel Arc Pro B70 32 Go** et **Intel Arc Pro B60 24 Go**) sont mesurées et validées en fonctionnement continu (27,4 h sur B70, 17,5 h sur B60 — zéro erreur). Les autres GPU (NVIDIA, AMD, Apple Silicon, anciennes Intel Arc série A) ne sont ni pris en charge ni prévus.
 
-Un seul binaire unifié (`v0.1.1`, 28/12/2026) sert trois architectures de modèles différentes — un modèle actif à la fois — via les API **OpenAI** et **Anthropic**, avec appels d'outils, vision, prédiction multi-tokens (MTP) et un **moniteur temps réel en 4 langues (DE / EN / IT / FR)** sans aucune dépendance externe.
+Un seul binaire unifié (`v0.1.2`, 01/01/2027) sert trois architectures de modèles différentes — un modèle actif à la fois — via les API **OpenAI** et **Anthropic**, avec appels d'outils, vision, prédiction multi-tokens (MTP) et un **moniteur temps réel en 4 langues (DE / EN / IT / FR)** sans aucune dépendance externe.
 
 <p align="center">
   <img src="assets/monitor-live.png" alt="Moniteur temps réel Ikarus avec Mistral 5 Nano sur Intel Arc Pro B70" width="100%"><br>
@@ -94,7 +94,13 @@ Toutes les mesures sont des médianes côté client sur **Intel Arc Pro B70 (32 
 
 > **Avertissement sur les pilotes :** Les versions antérieures d'Intel Compute Runtime, d'IGC, de Level Zero ou du pilote noyau Linux `xe` **peuvent contenir des bugs** sur Xe2 / Battlemage (blocages GPU, erreurs de compilation ou instabilités). Utilisez au moins la pile vérifiée ci-dessus (`26.44.40734.8-0` / IGC `2.43.9` / Linux `xe` `7.3+`) ou plus récente.
 
-### 1. Débit de sortie & d'entrée (1 client vs 8 clients simultanés)
+### 1. Cartes de benchmark `v0.1.2` (`8aa1eba`, B70, 01/01/2027)
+
+| Qwen4-35B-A3B (`454 tok/s`) | Mistral 5 Nano 95B (`295 tok/s`) | Qwen3.8-Flash-Next (`207 tok/s`) |
+|---|---|---|
+| [![Qwen4-35B-A3B B70](assets/card-b70-qwen4.png)](assets/card-b70-qwen4.png) | [![Mistral 5 Nano 95B B70](assets/card-b70-nano.png)](assets/card-b70-nano.png) | [![Qwen3.8-Flash-Next B70](assets/card-b70-flash.png)](assets/card-b70-flash.png) |
+
+### 2. Débit de sortie & d'entrée (`v0.1.0`, 1 client vs 8 clients simultanés)
 
 ![Débit de sortie Ikarus v0.1.0-alpha sur Intel Arc Pro B70](assets/bench-throughput.svg)
 
@@ -164,7 +170,7 @@ Au lieu d'arguments marketing, Ikarus est évalué face aux limites physiques de
 ---
 
 <a id="limites"></a>
-## Limites connues (`v0.1.1`)
+## Limites connues (`v0.1.2`)
 
 - **Périmètre plateforme & matériel :** **Linux (`x86_64`) uniquement** (Windows et macOS ne sont ni pris en charge ni prévus), conçu et testé uniquement pour **Intel Arc Pro B70** et **Intel Arc Pro B60** (seules cartes disponibles pour les tests ; les autres GPU ne sont ni pris en charge ni prévus).
 - **Marge restante vers la roofline B70 :** ~1,2 ms/étape hors noyaux GPU et le saut de 4 à 5 lignes (+2,4 ms) sur Qwen4.

@@ -91,11 +91,11 @@ impl Weights for Model {
         let from = end - rows.len() * rows[0].len() * 4;
         for (v, b) in rows.iter_mut().flatten().zip(raw[from..end].as_chunks::<4>().0) { *v = f32::from_le_bytes(*b); }
     }
-    fn attention(&self, q: &[V], hs: &[Vec<[u8; 528]>]) -> R<Vec<V>> {
+    fn attention(&self, q: &[V], hs: &[Vec<[u8; 520]>]) -> R<Vec<V>> {
         q.iter().zip(hs).map(|(row, h)| {
             if let Some(e) = &self.exact {
                 let e = e.lock().unwrap();
-                let at = |b: &[u8; 528], i: usize| u32::from_le_bytes(b[i..i + 4].try_into().unwrap()) as usize;
+                let at = |b: &[u8; 520], i: usize| u32::from_le_bytes(b[i..i + 4].try_into().unwrap()) as usize;
                 let d: Vec<_> = h.iter().map(|b| e[at(b, 0)][at(b, 4)]).collect();
                 return forward::attention_cpu(row, &d);
             }
@@ -180,19 +180,19 @@ impl Cache for Kv {
         }
         self.0[layer / 4].push(match std::env::var("IKARUS_REF_KV_VON") {
             Ok(d) => {
-                let mut b = [0; 528];
-                File::open(format!("{d}/kv_neu-{layer}.bin")).unwrap().read_exact_at(&mut b, pos as u64 * 528).unwrap();
+                let mut b = [0; 520];
+                File::open(format!("{d}/kv_neu-{layer}.bin")).unwrap().read_exact_at(&mut b, pos as u64 * 520).unwrap();
                 Token::from_packed(b, [0; 4]).unwrap()
             }
             Err(_) => own,
         });
         Ok(())
     }
-    fn selected(&self, layer: usize, pos: usize, groups: &[u32]) -> R<Vec<[u8; 528]>> {
+    fn selected(&self, layer: usize, pos: usize, groups: &[u32]) -> R<Vec<[u8; 520]>> {
         Ok(groups.iter().flat_map(|&g| 4 * g as usize..4 * g as usize + 4).chain((pos + 1) / 4 * 4..=pos)
             .map(|p| {
                 if self.1.is_none() { return *self.0[layer / 4][p].bytes(); }
-                let mut b = [0; 528];
+                let mut b = [0; 520];
                 b[..4].copy_from_slice(&(layer as u32 / 4).to_le_bytes());
                 b[4..8].copy_from_slice(&(p as u32).to_le_bytes());
                 b

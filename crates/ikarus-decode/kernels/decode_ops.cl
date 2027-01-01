@@ -1443,6 +1443,49 @@ __kernel void decode_bf16_gemv(
 //     Global: (16 * n_q_heads, batch, 1), Local: (16, 1, 1) -> 1 SG16 je (q_head, batch).
 //     Replay-fähig: liest Gruppen-IDs + Anzahl aus festen Gerätepuffern.
 // -----------------------------------------------------------------------------
+inline void fwht256_o16(float x[16], const uint lane) {
+    #pragma unroll
+    for (uint i = 0u; i < 8u; ++i) {
+        float a = x[i * 2u], b = x[i * 2u + 1u];
+        x[i * 2u] = a + b; x[i * 2u + 1u] = a - b;
+    }
+    #pragma unroll
+    for (uint bit = 1u; bit <= 8u; bit <<= 1u) {
+        bool hi = (lane & bit) != 0u;
+        #pragma unroll
+        for (uint k = 0u; k < 16u; ++k) {
+            float y = intel_sub_group_shuffle_xor(x[k], bit);
+            x[k] = hi ? (y - x[k]) : (x[k] + y);
+        }
+    }
+    #pragma unroll
+    for (uint i = 0u; i < 8u; i += 2u) {
+        float a0 = x[i * 2u], b0 = x[(i + 1u) * 2u];
+        float a1 = x[i * 2u + 1u], b1 = x[(i + 1u) * 2u + 1u];
+        x[i * 2u] = a0 + b0; x[(i + 1u) * 2u] = a0 - b0;
+        x[i * 2u + 1u] = a1 + b1; x[(i + 1u) * 2u + 1u] = a1 - b1;
+    }
+    #pragma unroll
+    for (uint base = 0u; base < 8u; base += 4u) {
+        #pragma unroll
+        for (uint j = 0u; j < 2u; ++j) {
+            uint i0 = base + j, i1 = base + j + 2u;
+            float a0 = x[i0 * 2u], b0 = x[i1 * 2u];
+            float a1 = x[i0 * 2u + 1u], b1 = x[i1 * 2u + 1u];
+            x[i0 * 2u] = a0 + b0; x[i1 * 2u] = a0 - b0;
+            x[i0 * 2u + 1u] = a1 + b1; x[i1 * 2u + 1u] = a1 - b1;
+        }
+    }
+    #pragma unroll
+    for (uint j = 0u; j < 4u; ++j) {
+        uint i0 = j, i1 = j + 4u;
+        float a0 = x[i0 * 2u], b0 = x[i1 * 2u];
+        float a1 = x[i0 * 2u + 1u], b1 = x[i1 * 2u + 1u];
+        x[i0 * 2u] = a0 + b0; x[i1 * 2u] = a0 - b0;
+        x[i0 * 2u + 1u] = a1 + b1; x[i1 * 2u + 1u] = a1 - b1;
+    }
+}
+
 inline float decode_s4_lo(uchar b) {
     int v = (int)(b & 0x0Fu);
     return (float)(v >= 8 ? v - 16 : v);
@@ -1496,12 +1539,12 @@ __kernel void decode_qsa_attention_ikv4(
 
     // 1. Alle ausgewählten vollständigen Vierergruppen
     for (uint gi = 0u; gi < ng; ++gi) {
-        __global const uchar *grp = kv_groups + (ulong)gids[gi] * 2112ul;
+        __global const uchar *grp = kv_groups + (ulong)gids[gi] * 2080ul;
         for (uint t = 0u; t < 4u; ++t) {
-            __global const uchar *tok = grp + (ulong)t * 528ul;
-            __global const float *scales = (__global const float *)(tok + 512u);
-            const float sk = scales[kvh];
-            const float sv = scales[2u + kvh];
+            __global const uchar *tok = grp + (ulong)t * 520ul;
+            __global const half *scales = (__global const half *)(tok + 512u);
+            const float sk = vload_half(kvh, scales);
+            const float sv = vload_half(2u + kvh, scales);
 
             float dot = 0.0f;
             #pragma unroll
@@ -1528,12 +1571,12 @@ __kernel void decode_qsa_attention_ikv4(
 
     // 2. Resttokens (0..=3) aus der aktuellen Teilgruppe
     const uint nt = n_tail[b];
-    __global const uchar *tgrp = tail_group + (ulong)b * 2112ul;
+    __global const uchar *tgrp = tail_group + (ulong)b * 2080ul;
     for (uint t = 0u; t < nt; ++t) {
-        __global const uchar *tok = tgrp + (ulong)t * 528ul;
-        __global const float *scales = (__global const float *)(tok + 512u);
-        const float sk = scales[kvh];
-        const float sv = scales[2u + kvh];
+        __global const uchar *tok = tgrp + (ulong)t * 520ul;
+        __global const half *scales = (__global const half *)(tok + 512u);
+        const float sk = vload_half(kvh, scales);
+        const float sv = vload_half(2u + kvh, scales);
 
         float dot = 0.0f;
         #pragma unroll
@@ -1557,7 +1600,8 @@ __kernel void decode_qsa_attention_ikv4(
         }
     }
 
-    const float inv_l = (l_sum > 0.0f) ? (1.0f / l_sum) : 0.0f;
+    fwht256_o16(o_reg, lane);
+    const float inv_l = (l_sum > 0.0f) ? (0.0625f / l_sum) : 0.0f;
     __global float *out = out_all + ((ulong)b * n_q_heads + qh) * 256ul;
     #pragma unroll
     for (uint i = 0u; i < 8u; ++i) {
@@ -1805,12 +1849,12 @@ __kernel void decode_qsa_attention_ikv4_split(
     const uint v_off = 256u + kvh * 128u;
 
     for (uint gi = g_start; gi < g_end; ++gi) {
-        __global const uchar *grp = kv_groups + (ulong)gids[gi] * 2112ul;
+        __global const uchar *grp = kv_groups + (ulong)gids[gi] * 2080ul;
         for (uint t = 0u; t < 4u; ++t) {
-            __global const uchar *tok = grp + (ulong)t * 528ul;
-            __global const float *scales = (__global const float *)(tok + 512u);
-            const float sk = scales[kvh];
-            const float sv = scales[2u + kvh];
+            __global const uchar *tok = grp + (ulong)t * 520ul;
+            __global const half *scales = (__global const half *)(tok + 512u);
+            const float sk = vload_half(kvh, scales);
+            const float sv = vload_half(2u + kvh, scales);
 
             float dot = 0.0f;
             #pragma unroll
@@ -1837,12 +1881,12 @@ __kernel void decode_qsa_attention_ikv4_split(
 
     if (s == 0u) {
         const uint nt = n_tail[b];
-        __global const uchar *tgrp = tail_group + (ulong)b * 2112ul;
+        __global const uchar *tgrp = tail_group + (ulong)b * 2080ul;
         for (uint t = 0u; t < nt; ++t) {
-            __global const uchar *tok = tgrp + (ulong)t * 528ul;
-            __global const float *scales = (__global const float *)(tok + 512u);
-            const float sk = scales[kvh];
-            const float sv = scales[2u + kvh];
+            __global const uchar *tok = tgrp + (ulong)t * 520ul;
+            __global const half *scales = (__global const half *)(tok + 512u);
+            const float sk = vload_half(kvh, scales);
+            const float sv = vload_half(2u + kvh, scales);
 
             float dot = 0.0f;
             #pragma unroll
@@ -1929,7 +1973,8 @@ __kernel void decode_qsa_reduce_f32(
         }
     }
 
-    const float inv_l = (l_glob > 0.0f) ? (1.0f / l_glob) : 0.0f;
+    fwht256_o16(o_acc, lane);
+    const float inv_l = (l_glob > 0.0f) ? (0.0625f / l_glob) : 0.0f;
     __global float *out = out_all + ((ulong)b * n_q_heads + qh) * 256ul;
     #pragma unroll
     for (uint i = 0u; i < 8u; ++i) {

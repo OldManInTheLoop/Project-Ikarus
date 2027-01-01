@@ -22,10 +22,14 @@ template <int, int M, class R, class A, class B, class V> simd<float, M * 16> dp
 }
 namespace sycl::ext::intel::experimental::esimd {
 namespace es = sycl::ext::intel::esimd;
-enum class cache_hint { cached, uncached, write_back }; enum class lsc_data_size { default_size, u32, u64 };
+enum class cache_hint { cached, uncached, write_back }; enum class lsc_data_size { default_size, u16u32, u32, u64 };
 template <class T, int N, lsc_data_size, cache_hint, cache_hint> es::simd<T, N> lsc_block_load(const T *p) { es::simd<T, N> r; memcpy(r.v, p, sizeof r.v); return r; }
-template <class T, int E, lsc_data_size, cache_hint, cache_hint, int L, class O> es::simd<T, E * L> lsc_gather(const T *p, const es::simd<O, L> &at) {
+template <class T, int E, lsc_data_size DS, cache_hint, cache_hint, int L, class O> es::simd<T, E * L> lsc_gather(const T *p, const es::simd<O, L> &at) {
     es::simd<T, E * L> r;
+    if constexpr (DS == lsc_data_size::u16u32) {
+        for (int e = 0; e < E; ++e) for (int l = 0; l < L; ++l) { if (at[l] % 2) __builtin_trap(); uint16_t u = 0; memcpy(&u, (const char *)p + at[l] + e * 2, 2); r.v[e * L + l] = T(u); }
+        return r;
+    }
     for (int e = 0; e < E; ++e) for (int l = 0; l < L; ++l) { if (at[l] % sizeof(T)) __builtin_trap(); memcpy(&r.v[e * L + l], (const char *)p + at[l] + e * sizeof(T), sizeof(T)); }
     return r;
 }

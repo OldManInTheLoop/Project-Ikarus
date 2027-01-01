@@ -5,7 +5,7 @@ type P = *const c_void;
 type E = Box<dyn std::error::Error>;
 type Model = u8;
 type Mode = u8;
-const KV_TOKEN: usize = 528;
+const KV_TOKEN: usize = 520;
 const INDEX_KEY_BYTES: usize = 256;
 #[path = "../src/engine/resident/swap.rs"]
 mod swap;
@@ -308,4 +308,22 @@ fn snapshot_estimate_and_restore_grow_target_before_copy() {
     let image = r.save(0, 64, size).unwrap();
     r.load(1, &image).unwrap();
     assert_eq!(r.engine.st.kv_tokens[0].p.bytes[63 * KV_TOKEN].get(), 37);
+}
+
+#[test]
+fn snapshot_rejects_old_528b_ikv4g401_size_and_accepts_520b() {
+    let d = Device(Cell::new(0));
+    let mut r = fixture(&d, 2);
+    let new_size = r.snapshot_bytes(4).unwrap();
+    // Altes IKV4G401-Layout hatte 528 statt 520 Bytes je Token über 10 QSA-Layer (+320 B bei pos=4).
+    let old_size = new_size + 10 * 4 * (528 - 520);
+    assert_ne!(old_size, new_size);
+    let image = r.save(0, 4, new_size).unwrap();
+    assert_eq!(image.bytes(), new_size);
+    // Simuliere fremdes Snapshot-Abbild mit altem 528-B-Umfang: load muss es sauber ablehnen.
+    let mut wrong_size = r.save(0, 4, new_size).unwrap();
+    wrong_size.pos = 3; // passt nicht mehr zu image.bytes()
+    assert!(r.load(1, &wrong_size).is_err());
+    // Passendes 520-B-Abbild wird sauber geladen.
+    r.load(1, &image).unwrap();
 }

@@ -148,7 +148,7 @@ kernel SG16 WG(16) void pre_kv_put(const global float *pr, global KVT *ks, globa
     if (get_group_id(0)) kv_store(pr + 256, vs, pos + r); else kv_store(pr, ks, pos + r);
 }
 // LayerNorm der Indexschlüssel und Ablage wie nano_ix_put. Eine Untergruppe je Zeile.
-kernel SG16 WG(16) void pre_ix_key(const global float *pr, const global float *w, const global float *b, global half *ks, float eps, uint pos, uint P, uint col) {
+kernel SG16 WG(16) void pre_ix_key(const global float *pr, const global float *w, const global float *b, global IXT *ks, float eps, uint pos, uint P, uint col) {
     uint r = get_global_id(1), at = pos + r;
     float v[8], s = 0.f, q = 0.f;
     pr += (ulong)r * P + col + 512;
@@ -156,25 +156,39 @@ kernel SG16 WG(16) void pre_ix_key(const global float *pr, const global float *w
     float m = sub_group_reduce_add(s) / 128;
     for (uint i = 0; i < 8; ++i) { v[i] -= m; q = mad(v[i], v[i], q); }
     float k = 1.f / sqrt(sub_group_reduce_add(q) / 128 + eps);
-    for (uint i = 0; i < 8; ++i) ks[(ulong)(at / 16) * 2048 + (i * 16 + get_sub_group_local_id()) * 16 + at % 16] = convert_half_rte(mad(v[i] * k, RD(w + i * 16), RD(b + i * 16)));
+    for (uint i = 0; i < 8; ++i) v[i] = mad(v[i] * k, RD(w + i * 16), RD(b + i * 16));
+#ifdef IX_I8
+    s = 0.f;
+    for (uint i = 0; i < 8; ++i) s = max(s, fabs(v[i]));
+    s = ix_step(sub_group_reduce_max(s));
+    if (get_sub_group_local_id() == 0) IX_PUT_SC(ks, at, s);
+#endif
+    for (uint i = 0; i < 8; ++i) IX_PUT(ks, at, i * 16 + get_sub_group_local_id(), v[i], s);
 }
 // Scores von acht Zeilen gegen 16 Schlüssel. q im Format a mit 4 M Zeilen (Kopf je Zeile) und K = 128.
 // score [M][stride], Schlüssel hinter der eigenen Position bekommen -INF.
-kernel SG16 void pre_ix_score(const global half *q, const global half *k, const global float *pr, global float *score, uint M, uint pos, uint stride) {
+kernel SG16 void pre_ix_score(const global half *q, const global IXT *k, const global float *pr, global float *score, uint M, uint pos, uint stride) {
     uint b = get_global_id(0) / 16, r0 = get_global_id(1) * 8, key = b * 16 + get_sub_group_local_id();
     float8 acc[4] = {0, 0, 0, 0};
     const uint tiles = (min(M - r0, 8u) + 1) / 2; // je zwei Zeilen ein 8er-Block, dahinter endet der Puffer
-    k += (ulong)b * 2048;
+    k += (ulong)b * IX_TILE;
     for (uint s = 0; s < 8; ++s) {
         int8 w;
+#ifdef IX_I8
+        half16 v = convert_half16(as_char16(intel_sub_group_block_read_uc16((const global uchar *)k + s * 256)));
+        for (uint p = 0; p < 8; ++p) w[p] = as_int((half2)(v[2 * p], v[2 * p + 1]));
+#else
         for (uint p = 0; p < 8; ++p) w[p] = as_int((ushort2)(intel_sub_group_block_read_us((const global ushort *)k + (s * 16 + 2 * p) * 16), intel_sub_group_block_read_us((const global ushort *)k + (s * 16 + 2 * p + 1) * 16)));
+#endif
         for (uint j = 0; j < tiles; ++j) acc[j] = MAD16(intel_sub_group_block_read_us8((const global ushort *)q + ((ulong)(r0 / 2 + j) * 8 + s) * 128), w, acc[j]);
     }
+    // Blocklesen außerhalb der Verzweigung: An der Kausalitätsgrenze nimmt sie nur ein Teil der Spuren.
+    const float scale = IX_SC(k);
     for (uint r = 0; r < min(M - r0, 8u); ++r) {
         const global float *hw = pr + (ulong)(r0 + r) * AT_P + 4736;
         float t = 0.f;
         for (uint h = 0; h < 4; ++h) t = mad(max(acc[r / 2][r % 2 * 4 + h], 0.f), hw[h], t);
-        WR(score + (ulong)(r0 + r) * stride + b * 16, key <= pos + r0 + r ? t : -INFINITY);
+        WR(score + (ulong)(r0 + r) * stride + b * 16, key <= pos + r0 + r ? t * scale : -INFINITY);
     }
 }
 

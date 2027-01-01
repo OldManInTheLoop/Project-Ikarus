@@ -35,6 +35,31 @@ ESIMD_INLINE uint32_t share(sycl::nd_item<3> it, const uint32_t *route, uint32_t
     return n;
 }
 
+// a·b + c mit einer Rundung. icpx macht daraus `mad`, die Nachbildung auf der CPU (ikarus-cpu/checks/ref.cpp) setzt fma ein.
+#ifndef MLA
+#define MLA
+template <int N, class B> ESIMD_INLINE simd<float, N> mla(simd<float, N> a, B b, simd<float, N> c) { return a * b + c; }
+#endif
+// g / (1 + e^-g). Jeder Schritt ist genau gerundet und steht so auch in `silu` von ikarus-cpu: `math.exp` und `math.inv` der Karte runden
+// anders als die CPU, und dann hinge ein Text davon ab, wo ein Experte gerechnet wird. Beide Fassungen gemeinsam ändern.
+template <int N> ESIMD_INLINE simd<float, N> silu(simd<float, N> g) {
+    using V = simd<float, N>;
+    const V x = max<float>(V(min<float>(V(-g), 80.0f)), -87.0f), n = rnde<float>(V(x * 1.44269504f));
+    const V r = mla(n, 2.12194440e-4f, mla(n, -0.693359375f, x));
+    V p = 1.0f / 5040.0f;
+    p = mla(p, r, V(1.0f / 720.0f)); p = mla(p, r, V(1.0f / 120.0f)); p = mla(p, r, V(1.0f / 24.0f)); p = mla(p, r, V(1.0f / 6.0f));
+    p = mla(p, r, V(0.5f)); p = mla(p, r, V(1.0f)); p = mla(p, r, V(1.0f));
+    simd<int32_t, N> e = (convert<int32_t>(n) + 127) << 23;
+    V two = e.template bit_cast_view<float>(), power = p * two, d = power + 1.0f;
+    simd<int32_t, N> guess = 0x7EF311C7 - simd<int32_t, N>(d.template bit_cast_view<int32_t>());
+    V i = guess.template bit_cast_view<float>();
+    for (int j = 0; j < 3; ++j) i = mla(i, mla(V(-d), i, V(1.0f)), i);
+    // `min` ändert keinen Wert. Es trennt `q` von der letzten Summe: Sonst stehen dort zwei Produkte, und icpx rundete am 31.12.2026 das
+    // andere zuerst. Prüfung am Maschinencode: ikarus-cpu/checks/silu_asm.py.
+    const V q = min<float>(V(g * i), 3e38f);
+    return mla(mla(V(-d), q, g), i, q);
+}
+
 // NR Ausgabezeilen von gate und up auf G Zeilen der Eingabe. CH Gewichte je Durchgang (512: zwei IQ-Blöcke in einem Zugriff).
 template <Fmt F, int G, int NR, int CH> ESIMD_INLINE void gate_up_rows(const uint8_t *w, uint32_t og, uint32_t ou, const float *x,
         simd<uint32_t, SHARE> e, const uint8_t *tab, float *mid, uint32_t n, uint32_t k, uint32_t n0) {
@@ -83,9 +108,9 @@ template <Fmt F, int G, int NR, int CH> ESIMD_INLINE void gate_up_rows(const uin
                         simd<float, 32> y = f * a[t].template select<32, 1>(h * 256 + c * 32);
                         if constexpr (TWO) {
                             const float s0 = sc[2 * c], s1 = sc[2 * c + 1];
-                            acc[t][i].template select<16, 1>(0) += y.template select<16, 1>(0) * s0;
-                            acc[t][i].template select<16, 1>(16) += y.template select<16, 1>(16) * s1;
-                        } else { const float s0 = sc[c]; acc[t][i] += y * s0; }
+                            acc[t][i].template select<16, 1>(0) = mla<16>(y.template select<16, 1>(0), s0, acc[t][i].template select<16, 1>(0));
+                            acc[t][i].template select<16, 1>(16) = mla<16>(y.template select<16, 1>(16), s1, acc[t][i].template select<16, 1>(16));
+                        } else { const float s0 = sc[c]; acc[t][i] = mla(y, s0, acc[t][i]); }
                     }
                 }
             }
@@ -96,7 +121,7 @@ template <Fmt F, int G, int NR, int CH> ESIMD_INLINE void gate_up_rows(const uin
         simd<float, NR> g, u;
         #pragma unroll
         for (int i = 0; i < NR; ++i) { g[i] = reduce<float>(acc[t][i], std::plus<>()); u[i] = reduce<float>(acc[t][i + NR], std::plus<>()); }
-        simd<float, NR> y = g / (1.0f + exp(-g)) * u;
+        simd<float, NR> y = silu<NR>(g) * u;
         block_store<float, NR>(mid + (uint64_t)e[t] * n + n0, y, properties{alignment<4>});
     }
 }
@@ -173,10 +198,10 @@ template <bool TWO_BIT, int G> ESIMD_INLINE void down_rows(const uint8_t *w, con
                 #pragma unroll
                 for (int t = 0; t < G; ++t) {
                     simd<float, 32> p = f * a[t].template select<32, 1>(q + 32 * h);
-                    if constexpr (TWO_BIT) acc[t] += p * d[0];
+                    if constexpr (TWO_BIT) acc[t] = mla(p, d[0], acc[t]);
                     else {
-                        acc[t].template select<16, 1>(0) += p.template select<16, 1>(0) * d[0];
-                        acc[t].template select<16, 1>(16) += p.template select<16, 1>(16) * d[1];
+                        acc[t].template select<16, 1>(0) = mla<16>(p.template select<16, 1>(0), d[0], acc[t].template select<16, 1>(0));
+                        acc[t].template select<16, 1>(16) = mla<16>(p.template select<16, 1>(16), d[1], acc[t].template select<16, 1>(16));
                     }
                 }
             }

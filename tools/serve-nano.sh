@@ -24,7 +24,7 @@ def IKARUS_KV_DISK_GB 50
 def IKARUS_KV_DISK_DAYS 1
 def IKARUS_KV_DISK_MIN_TOKENS 16384
 # Compute missing experts on CPU threads in parallel with copies. Set 0 to disable.
-def IKARUS_CPU_WORKERS 8
+def IKARUS_CPU_WORKERS 4
 # How often each expert is used, kept across restarts: fills the pool at start. Empty turns it off. See engine/profile.rs.
 def IKARUS_EXPERT_PROFILE "${XDG_STATE_HOME:-$HOME/.local/state}/ikarus/nano.experts"
 proj=${MMPROJ-$(dirname "$model")/mmproj-Mistral-5-Nano-95B-A7B-Q8_0.gguf}

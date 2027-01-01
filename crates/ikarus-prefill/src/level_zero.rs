@@ -497,8 +497,8 @@ impl Qsa {
     ) -> Result<()> {
         if list.is_null()
             || !(1..=32).contains(&rows)
-            || !(532..=4 + 2051 * 528).contains(&stride)
-            || !(stride - 4).is_multiple_of(528)
+            || !(524..=4 + 2051 * 520).contains(&stride)
+            || !(stride - 4).is_multiple_of(520)
         {
             return Err(Failure::Range);
         }

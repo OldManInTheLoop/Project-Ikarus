@@ -9,7 +9,7 @@
   <strong>Italiano</strong>
 </p>
 
-<h1 align="center">Project: Ikarus — <code>v0.1.1</code></h1>
+<h1 align="center">Project: Ikarus — <code>v0.1.2</code></h1>
 
 <p align="center">
   <strong>Server di inferenza LLM scritto in Rust da zero, realizzato esclusivamente per GPU Intel Arc Pro B70 &amp; B60</strong><br>
@@ -34,7 +34,7 @@
 
 > **Ambito piattaforma & hardware:** Ikarus è **solo per Linux (`x86_64`)** (Windows e macOS non sono supportati né pianificati) ed è realizzato **solo per schede Intel Arc Pro B70 e Intel Arc Pro B60**, poiché sono le uniche GPU a mia disposizione per sviluppo e test. Sia **Intel Arc Pro B70 (32 GB)** sia **Intel Arc Pro B60 (24 GB)** sono benchmarkate e verificate in test di durata continui (27,4 h su B70, 17,5 h su B60 — zero errori). Altre GPU (NVIDIA, AMD, Apple Silicon, vecchie Intel Arc serie A) non sono supportate né pianificate.
 
-Un unico binario (`v0.1.1`, 28/12/2026) serve tre architetture distinte — un modello attivo alla volta — tramite API **OpenAI** e **Anthropic**, inclusi tool calling, visione, Multi-Token Prediction (MTP) e un **monitor live in 4 lingue (DE / EN / IT / FR)** senza dipendenze esterne.
+Un unico binario (`v0.1.2`, 01/01/2027) serve tre architetture distinte — un modello attivo alla volta — tramite API **OpenAI** e **Anthropic**, inclusi tool calling, visione, Multi-Token Prediction (MTP) e un **monitor live in 4 lingue (DE / EN / IT / FR)** senza dipendenze esterne.
 
 <p align="center">
   <img src="assets/monitor-live.png" alt="Monitor live Ikarus in esecuzione con Mistral 5 Nano su Intel Arc Pro B70" width="100%"><br>
@@ -94,7 +94,13 @@ Tutte le misure sono mediane lato client su **Intel Arc Pro B70 (32 GB, 230 W)**
 
 > **Avviso sulla versione dei driver:** Versioni precedenti di Intel Compute Runtime, IGC, Level Zero o del driver kernel Linux `xe` **possono presentare bug** su GPU Xe2 / Battlemage (blocchi GPU, errori di compilazione o instabilità). Utilizzare almeno lo stack verificato sopra (`26.44.40734.8-0` / IGC `2.43.9` / Linux `xe` `7.3+`) o versioni più recenti.
 
-### 1. Throughput di output e input (1 client vs 8 client concorrenti)
+### 1. Schede benchmark `v0.1.2` (`8aa1eba`, B70, 01/01/2027)
+
+| Qwen4-35B-A3B (`454 tok/s`) | Mistral 5 Nano 95B (`295 tok/s`) | Qwen3.8-Flash-Next (`207 tok/s`) |
+|---|---|---|
+| [![Qwen4-35B-A3B B70](assets/card-b70-qwen4.png)](assets/card-b70-qwen4.png) | [![Mistral 5 Nano 95B B70](assets/card-b70-nano.png)](assets/card-b70-nano.png) | [![Qwen3.8-Flash-Next B70](assets/card-b70-flash.png)](assets/card-b70-flash.png) |
+
+### 2. Throughput di output e input (`v0.1.0`, 1 client vs 8 client concorrenti)
 
 ![Throughput Ikarus v0.1.0-alpha su Intel Arc Pro B70](assets/bench-throughput.svg)
 
@@ -164,7 +170,7 @@ Invece di promesse di marketing, Ikarus è misurato contro i limiti fisici della
 ---
 
 <a id="limiti"></a>
-## Limiti noti (`v0.1.1`)
+## Limiti noti (`v0.1.2`)
 
 - **Ambito piattaforma & hardware:** **Solo Linux (`x86_64`)** (Windows e macOS non sono supportati né pianificati), progettato e testato solo per **Intel Arc Pro B70** e **Intel Arc Pro B60** (uniche schede disponibili per i test; altre GPU non sono supportate né pianificate).
 - **Margine residuo verso la roofline B70:** ~1,2 ms/step fuori dai kernel GPU e il salto da 4 a 5 righe (+2,4 ms) su Qwen4.

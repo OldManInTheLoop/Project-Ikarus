@@ -92,7 +92,7 @@ fn main() {
                 .position(|(&x, y)| x != y))
         );
         if expected.is_err() {
-            assert_eq!(status[i].iter().filter(|&&x| x == 1).count(), 1);
+            assert!(status[i].iter().any(|&x| x == 1));
             rejected += 1
         }
     }

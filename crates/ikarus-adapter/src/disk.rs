@@ -2,7 +2,7 @@
 //! Datei und gibt seinen Slot frei. Beim geordneten Beenden folgen alle übrigen, so überstehen Gespräche einen Neustart.
 //! Passt ein Gespräch zu einer neuen Anfrage, kommt es als ruhendes Gespräch in einen freien Slot zurück, und die Zulassung
 //! geht ihren gewohnten Weg. Die Datei bleibt, bis eine neuere Fassung fertig ist, damit ein Absturz höchstens das Neue kostet
-//! (Entscheid Markus, 25.12.2026). Geschrieben wird in kleinen Stücken und nur, wenn der Server nichts zu rechnen hat.
+//! (Entscheid operator, 25.12.2026). Geschrieben wird in kleinen Stücken und nur, wenn der Server nichts zu rechnen hat.
 //!
 //! Die Dateien enthalten den Gesprächstext als Tokenfolge, unverschlüsselt. Ordner und Dateien liest nur der eigene Benutzer.
 //! Aufbau: Kennung, Länge und Prüfsumme des Kopfes, Kopf, Zustand, Zustand der Marke, Prüfsumme der Zustände.
@@ -331,7 +331,8 @@ impl<G: Graph> Adapter<G> {
     fn retire_parked(&mut self) {
         let floor = self.kv.disk.floor();
         for (ids, salt, bytes, image) in self.kv.park.take_parked() {
-            if ids.len() <= floor { continue; }
+            if ids.len() <= FLOOR { continue; }
+            if ids.len() <= floor { self.kv.park.put_parked(ids, salt, bytes, image); continue; }
             if let Err((ids, image, _)) = self.keep_on_disk(ids, salt, image, None) { self.kv.park.put_parked(ids, salt, bytes, image); }
         }
     }

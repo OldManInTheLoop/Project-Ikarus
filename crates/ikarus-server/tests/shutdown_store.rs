@@ -8,7 +8,7 @@ use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 use std::time::Duration;
 
-const TOK_DIR: &str = "/path/to/qwen4-tokenizer";
+const TOK_DIR: &str = "/path/to/model";
 
 struct Slow;
 impl Graph for Slow {
@@ -34,7 +34,7 @@ fn an_open_connection_does_not_cut_off_storing() {
     let d = dir.clone();
     let b = spawn_backend(1, 16384, 4096, "fake".into(), move || {
         Adapter::new(Slow).map_err(String::from)?.with_batching(true).with_rest(None)
-            .with_disk(DiskOptions { dir: d, limit: 1 << 30, age: Duration::from_secs(3600), after: None, tag: "t".into() })
+            .with_disk(DiskOptions { dir: d, limit: 1 << 30, age: Duration::from_secs(3600), after: None, min_tokens: 4096, tag: "t".into() })
     }).unwrap();
     let rx = b.submit(NewRequest::new(1, vec![5; 5000], 2)).unwrap();
     while !matches!(rx.recv().unwrap(), BackendEvent::Finished { .. }) {}

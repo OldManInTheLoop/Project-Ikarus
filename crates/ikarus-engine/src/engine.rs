@@ -65,7 +65,7 @@ impl Shape {
     fn small(&self) -> usize { self.small_tail() + self.qsa() * 3 * 128 }
 }
 const VOCAB: u32 = 248_320;
-const KV_TOKEN: usize = 528;
+const KV_TOKEN: usize = 520;
 const INDEX_KEY_BYTES: usize = std::mem::size_of::<[u16; 128]>();
 /// Bis zu dieser Zeilenzahl teilen schmale GEMVs K auf (Decode).
 const SPLIT_ROWS: usize = 16;
@@ -2715,7 +2715,7 @@ impl Drop for Engine<'_> {
 /// `IKARUS_MTP_VOCAB=voll` nimmt das ganze Vokabular; `IKARUS_MTP_VOCAB_EN` ändert den Pfad der en-Datei. Fehlt sie,
 /// rechnet der Kopf über das ganze Vokabular (Hinweis auf stderr).
 fn mtp_vocab_default(head: Option<&std::path::Path>) -> Result<Option<Vec<u32>>, E> {
-    const EN: &str = "/path/to/draft_vocab_en.bin";
+    const EN: &str = "/path/to/model";
     const DE_ADD: &str = include_str!("../../../tools/mtp/draft_vocab_de_add.txt");
     let read = |f: &str| -> Result<Vec<u32>, E> {
         let b = std::fs::read(f).map_err(|e| format!("Draft-Vokabular {f}: {e}"))?;
@@ -2868,7 +2868,7 @@ mod tests {
     /// Nur Kopfdaten der echten Modelldatei, keine Karte. Ohne Datei übersprungen.
     #[test]
     fn unsupported_shapes_and_types_are_rejected() {
-        let p = std::path::Path::new("/path/to/models/Qwen4-35B-A3B/Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf");
+        let p = std::path::Path::new("/path/to/model");
         if !p.exists() { eprintln!("übersprungen: Modelldatei fehlt"); return; }
         let ds = ikarus_loader::Dataset::open(p).unwrap();
         let cat = ikarus_loader::catalog::Catalog::build(&ds).unwrap();
@@ -2904,7 +2904,7 @@ mod tests {
     #[ignore]
     fn synthetic_prefix_2048_exact() {
         let path = std::env::var("IKARUS_GGUF").unwrap_or_else(|_| {
-            "/path/to/models/Qwen4-35B-A3B/\
+            "/path/to/model
              Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf"
                 .into()
         });

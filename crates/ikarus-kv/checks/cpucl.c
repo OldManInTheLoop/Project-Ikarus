@@ -30,7 +30,7 @@ void run_cpu(size_t rows, const float *k, const float *v,unsigned char *packed,u
         fprintf(stderr,"%s\n",log);CHECK(rc);
     }
     cl_kernel kernel=clCreateKernel(prog,"ikv4_pack",&rc);CHECK(rc);
-    size_t sizes[]={rows*2048,rows*2048,rows*528,rows*4};
+    size_t sizes[]={rows*2048,rows*2048,rows*520,rows*4};
     cl_mem buf[4];
     for(int i=0;i<4;i++){
         buf[i]=clCreateBuffer(ctx,CL_MEM_READ_WRITE,sizes[i],NULL,&rc);CHECK(rc);

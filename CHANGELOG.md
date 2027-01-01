@@ -2,6 +2,23 @@
 
 All notable changes to **Project: Ikarus** are documented in this file.
 
+## `v0.1.2` — 2027-01-01 (Build `8aa1eba` — `vh_int4_fp16` KV, LookupChain, Shared GDN + INT8 Index, Nano `WINDOW=8`)
+
+Major performance and memory-efficiency update on **Intel Arc Pro B70 (32 GB)**:
+
+### Added & Changed
+- **`vh_int4_fp16` KV Cache (`IKV4VH02`, `520 B/tok`) for Qwen4 & Qwen3.8 Flash Next:** V-Hadamard transform with FP16 scales across OpenCL/ESIMD QSA kernels, enabling **301 / 512** Flash Next experts resident in B70 VRAM.
+- **`LookupChain` + `O(1)` Copy Cursor (`IKARUS_LOOKUP_CHAIN`):** Zero-VRAM prompt/context repeat lookup for Qwen4 resident and Mistral 5 Nano while preserving multi-client `draft_group` batching (`+0 MiB` VRAM).
+- **Shared GDN State Places + Vectorized INT8 Index (`IKARUS_NANO_INDEX8`) for Mistral 5 Nano:** Shared DeltaProduct/conv state places save ~576 MiB VRAM, expanding B70 resident experts to **264 / 512**; optional vectorized INT8 index keys (`uc8+vload8`) save ~142 MiB per 128K chat.
+- **Nano Single-Slot Verify `WINDOW 4 → 8` (`DP_RING=12`):** Widens single-slot verify window with chunked `nano_ix_score`, pushing warm JSON-copy throughput to **294.8 tok/s**.
+- **Leaner CPU Workers Default (`tools/serve-nano.sh`):** Lowered `IKARUS_CPU_WORKERS` default from `8` to `4` (identical B70 batch speed at half the CPU load).
+- **New `v0.1.2` (`8aa1eba`) B70 Benchmark Cards (`assets/card-b70-{qwen4,nano,flash}.png`):**
+  - **Qwen4-35B-A3B (`MTP K=6`, `256/256` VRAM):** `454.5 tok/s` JSON copy · `337.9` Structured JSON · `277.6` Coding · `193.7` Conversation · `158.5` Prose · `8,040 / 7,890 tok/s` Prefill (18K / 41K) · **`387.3 tok/s`** (7 parallel chats).
+  - **Mistral 5 Nano 95B (`MTP K=3`, `264/512` VRAM):** `294.8 tok/s` JSON copy · `176.2` Structured JSON · `148.0` Coding · `125.3` Conversation · `141.0` Prose · `5,070 / 4,968 tok/s` Prefill (14K / 32K) · **`265.6 tok/s`** (7 parallel chats).
+  - **Qwen3.8-Flash-Next (`MTP K=3`, `301/512` VRAM):** `207.4 tok/s` JSON copy · `114.4` Structured JSON · `119.0` Coding · `97.4` Conversation · `89.8` Prose · `3,803 / 4,277 tok/s` Prefill (18K / 41K) · **`185.3 tok/s`** (7 parallel chats).
+
+---
+
 ## `v0.1.1` — 2026-12-28 (Intel Arc Pro B60 Support & Verified Continuous Soak Tests)
 
 First post-alpha release of **Project: Ikarus** after passing multi-hour continuous soak tests on both **Intel Arc Pro B70 (32 GB)** and **Intel Arc Pro B60 (24 GB)** with zero errors, zero hangs, and zero restarts.

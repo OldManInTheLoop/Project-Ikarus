@@ -11,13 +11,27 @@ static std::mt19937_64 rng(5);
 static float uni(float a) { return (float(rng() % 2000001) / 1e6f - 1.f) * a; }
 static int bad = 0;
 struct Data { int Q; uint32_t pos0, rows; std::vector<float> qg; std::vector<uint8_t> kv; std::vector<uint32_t> groups, counts, status; };
+static uint16_t f32_to_f16(float x) { sycl::half h(x); uint16_t u; memcpy(&u, &h, 2); return u; }
+static float f16_to_f32(uint16_t u) { sycl::half h; memcpy(&h, &u, 2); return float(h); }
+template <class T> static void fwht256_vec(T *v) {
+    for (int len = 1; len < 256; len <<= 1) {
+        for (int i = 0; i < 256; i += 2 * len) {
+            for (int j = 0; j < len; ++j) {
+                T a = v[i + j], b = v[i + j + len];
+                v[i + j] = a + b;
+                v[i + j + len] = a - b;
+            }
+        }
+    }
+    for (int i = 0; i < 256; ++i) v[i] *= T(0.0625);
+}
 static Data data(int Q, uint32_t pos0, uint32_t rows, float amp) {
     Data d{Q, pos0, rows, {}, {}, {}, {}, {}};
     d.qg.resize(size_t(rows) * Q * 512); for (auto &v : d.qg) v = uni(amp);
     d.kv.resize(size_t(pos0 + rows) * KV);
     for (size_t t = 0; t < pos0 + rows; ++t) {
         for (int i = 0; i < 512; ++i) d.kv[t * KV + i] = rng();
-        float s[4]; for (int i = 0; i < 4; ++i) s[i] = 0.07f + uni(0.02f); memcpy(&d.kv[t * KV + 512], s, 16);
+        uint16_t s[4]; for (int i = 0; i < 4; ++i) s[i] = f32_to_f16(0.07f + uni(0.02f)); memcpy(&d.kv[t * KV + 512], s, 8);
     }
     d.status.assign(pos0 + rows, 0); d.groups.assign(size_t(rows) * TOP, 0xdead); d.counts.resize(rows);
     for (uint32_t r = 0; r < rows; ++r) {
@@ -39,7 +53,7 @@ template <class T> void ref(const Data &d, uint32_t r, int h, uint32_t parts, T 
     for (uint32_t p = 0; p < parts; ++p) {
         T m = -INFINITY, s = 0, a[256] = {};
         for (uint32_t i = p * per; i < tok.size() && (i < (p + 1) * per || p == parts - 1); ++i) {
-            const uint8_t *k = &d.kv[size_t(tok[i]) * KV]; float sc[4]; memcpy(sc, k + 512, 16);
+            const uint8_t *k = &d.kv[size_t(tok[i]) * KV]; uint16_t su[4]; memcpy(su, k + 512, 8); float sc[4]; for (int j = 0; j < 4; ++j) sc[j] = f16_to_f32(su[j]);
             T x = 0; for (int c = 0; c < 256; ++c) x += T(q[c]) * T(nib(k[128 * kvh + c / 2], c % 2));
             x *= T(sc[kvh]) / 16; const T nx = std::max(m, x), old = std::exp(m - nx), w = std::exp(x - nx); s = s * old + w; m = nx;
             for (int c = 0; c < 256; ++c) a[c] = a[c] * old + w * T(sc[2 + kvh]) * T(nib(k[256 + 128 * kvh + c / 2], c % 2));
@@ -48,6 +62,7 @@ template <class T> void ref(const Data &d, uint32_t r, int h, uint32_t parts, T 
         const T nx = std::max(M, m), old = S == 0 ? T(0) : std::exp(M - nx), cur = std::exp(m - nx); S = S * old + s * cur; M = nx;
         for (int c = 0; c < 256; ++c) A[c] = A[c] * old + a[c] * cur;
     }
+    fwht256_vec(A);
     for (int c = 0; c < 256; ++c) out[c] = A[c] / S / (1 + std::exp(-T(q[256 + c])));
 }
 static void reduce(const std::vector<float> &part, const float *qg, std::vector<float> &out, int Q, uint32_t parts) {
@@ -59,6 +74,7 @@ static void reduce(const std::vector<float> &part, const float *qg, std::vector<
             const float nx = std::max(M, p[0]), old = S == 0 ? 0 : std::exp(M - nx), cur = std::exp(p[0] - nx); S = S * old + p[1] * cur; M = nx;
             for (int c = 0; c < 256; ++c) A[c] = A[c] * old + p[2 + c] * cur;
         }
+        fwht256_vec(A);
         for (int c = 0; c < 256; ++c) out[i * 256 + c] = A[c] / S / (1 + std::exp(-qg[i * 512 + 256 + c]));
     }
 }

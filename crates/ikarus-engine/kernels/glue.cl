@@ -1,5 +1,5 @@
 #pragma OPENCL EXTENSION cl_khr_fp16 : enable
-// Ikarus · Zwischenkernel (Opus). Mathematik 1:1 nach ikarus-prefill/src/forward.rs (Codex),
+// Ikarus Neubau · Zwischenkernel (Opus). Mathematik 1:1 nach ikarus-prefill/src/forward.rs (Codex),
 // Zeilen [R][dim] f32 dicht, Schnittstelle NEUBAU-001 #81.
 
 // Maße je Modell. Ohne -DFLASH_NEXT bleibt der Qwen4-Maschinencode unverändert.
@@ -1153,7 +1153,44 @@ __kernel void ik_norm_rope_batch(__global float *x, __global const float *w, uin
     }
 }
 
-// 0-ULP Batch-Version von `ikv4_pack` (kv4.cl): packt K/V aller Slots in 1 Start.
+inline void fwht256_pair_glue(float2 x[8], const uint lane) {
+    #pragma unroll
+    for (uint i = 0u; i < 8u; ++i) {
+        float a = x[i].x, b = x[i].y;
+        x[i].x = a + b; x[i].y = a - b;
+    }
+    #pragma unroll
+    for (uint bit = 1u; bit <= 8u; bit <<= 1u) {
+        bool hi = (lane & bit) != 0u;
+        #pragma unroll
+        for (uint i = 0u; i < 8u; ++i) {
+            float yx = intel_sub_group_shuffle_xor(x[i].x, bit);
+            float yy = intel_sub_group_shuffle_xor(x[i].y, bit);
+            x[i].x = hi ? (yx - x[i].x) : (x[i].x + yx);
+            x[i].y = hi ? (yy - x[i].y) : (x[i].y + yy);
+        }
+    }
+    #pragma unroll
+    for (uint i = 0u; i < 8u; i += 2u) {
+        float2 a = x[i], b = x[i + 1u];
+        x[i] = a + b; x[i + 1u] = a - b;
+    }
+    #pragma unroll
+    for (uint base = 0u; base < 8u; base += 4u) {
+        #pragma unroll
+        for (uint j = 0u; j < 2u; ++j) {
+            float2 a = x[base + j], b = x[base + j + 2u];
+            x[base + j] = a + b; x[base + j + 2u] = a - b;
+        }
+    }
+    #pragma unroll
+    for (uint j = 0u; j < 4u; ++j) {
+        float2 a = x[j], b = x[j + 4u];
+        x[j] = (a + b) * 0.0625f; x[j + 4u] = (a - b) * 0.0625f;
+    }
+}
+
+// 0-ULP Batch-Version von `ikv4_pack` (kv4.cl, IKV4VH02): packt K/V aller Slots in 1 Start.
 // Gitter: (rows, 1, 1), WG 64 (4 SIMD16-Subgruppen für K0, K1, V0, V1).
 __attribute__((intel_reqd_sub_group_size(16)))
 __attribute__((reqd_work_group_size(64, 1, 1)))
@@ -1167,23 +1204,32 @@ __kernel void ik_pack_kv4_batch(__global const float *restrict key,
     const uint lane = get_sub_group_local_id();
     const size_t pos = (size_t)firsts[row];
     const __global float *src = (h < 2 ? key : value) + row * 512 + (h & 1) * 256;
-    __global uchar *dst = ((__global uchar *)hist_ptrs[row]) + pos * 528;
+    __global uchar *dst = ((__global uchar *)hist_ptrs[row]) + pos * 520;
     __global uchar *status = ((__global uchar *)stat_ptrs[row]) + pos * 4;
     float2 x[8];
-    float peak = 0.0f;
     int bad = 0;
     #pragma unroll
     for (uint i = 0; i < 8; ++i) {
         x[i] = vload2(16 * i + lane, src);
         bad |= !all(isfinite(x[i]));
+    }
+    if (h >= 2u) {
+        fwht256_pair_glue(x, lane);
+    }
+    float peak = 0.0f;
+    #pragma unroll
+    for (uint i = 0; i < 8; ++i) {
+        bad |= !all(isfinite(x[i]));
         peak = fmax(peak, fmax(fabs(x[i].x), fabs(x[i].y)));
     }
     peak = sub_group_reduce_max(peak);
-    float scale = peak == 0.0f ? 1.0f : peak / 7.0f;
-    bad = sub_group_any(bad) || !isnormal(scale) || !isfinite(7.0f * scale);
+    float scale_raw = peak == 0.0f ? 1.0f : peak / 7.0f;
+    half scale_h = convert_half_rte(scale_raw);
+    float scale = (float)scale_h;
+    bad = sub_group_any(bad) || !isnormal(scale) || scale < 6.1035156e-5f || !isfinite(7.0f * scale);
     if (lane == 0) status[h] = (uchar)bad;
     if (bad) return;
-    if (lane == 0) ((__global float *)(dst + 512))[h] = scale;
+    if (lane == 0) vstore_half_rte(scale_raw, h, (__global half *)(dst + 512));
     #pragma unroll
     for (uint i = 0; i < 8; ++i) {
         int2 q = clamp(convert_int2_rte(x[i] / scale), (int2)(-7), (int2)(7));

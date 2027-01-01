@@ -1,16 +1,19 @@
 // Der Kartenkernel der Experten (ikarus-prefill/kernels/esimd_experts.cpp), auf der CPU nachgebildet, als Vergleich für
-// examples/experts_check.rs. e^x kommt vom Aufrufer, damit der Vergleich bitgenau sein kann: Auf der Karte ist es ein eigener Befehl.
+// examples/experts_check.rs. Der Maschinencode für bmg-g31 rechnet `mla` als `mad` mit einer Rundung, hier steht dafür fma.
 #include <sycl/ext/intel/esimd.hpp>
 #include <type_traits>
 #include <utility>
-static float (*EXP)(float);
 namespace sycl::ext::intel::esimd {
-template <int N> simd<float, N> exp(const simd<float, N> &s) { simd<float, N> r; for (int i = 0; i < N; ++i) r.v[i] = EXP(s.v[i]); return r; }
+template <class T, int N> simd<T, N> min(const simd<T, N> &a, T b) { simd<T, N> r; for (int i = 0; i < N; ++i) r.v[i] = a.v[i] < b ? a.v[i] : b; return r; }
+template <class T, int N> simd<T, N> max(const simd<T, N> &a, T b) { simd<T, N> r; for (int i = 0; i < N; ++i) r.v[i] = a.v[i] > b ? a.v[i] : b; return r; }
+template <class T, int N> simd<T, N> rnde(const simd<T, N> &a) { simd<T, N> r; for (int i = 0; i < N; ++i) r.v[i] = std::nearbyint(a.v[i]); return r; }
 inline uint32_t fbl(uint32_t v) { return std::countr_zero(v); }
 template <class T, int N> uint32_t pack_mask(const simd<T, N> &s) { uint32_t m = 0; for (int i = 0; i < N; ++i) m |= uint32_t(s.v[i] != 0) << i; return m; }
 template <class T, int N> simd<uint16_t, N> operator==(const simd<T, N> &a, T b) { simd<uint16_t, N> r; for (int i = 0; i < N; ++i) r.v[i] = a.v[i] == b; return r; }
 }
 #define SYCL_ESIMD_KERNEL
+#define MLA
+namespace sycl::ext::intel::esimd { template <int N, class B> simd<float, N> mla(simd<float, N> a, B b, simd<float, N> c) { simd<float, N> r; for (int i = 0; i < N; ++i) r.v[i] = std::fma(a.v[i], float(at(b, i)), c.v[i]); return r; } }
 namespace sycl {
 template <int> struct range { range(std::initializer_list<int>) {} };
 template <int D> struct nd_range { nd_range(range<D>, range<D>) {} };
@@ -28,8 +31,7 @@ template <Fmt F> static void gu(const uint8_t *w, uint32_t ou, const float *x, c
     }
 }
 // g: 1, 2 oder 4 Token. mid und out in der Ablage der Karte: Token t liegt bei t * 10 Plätzen.
-extern "C" void ref_gate_up(int f, const uint8_t *w, uint32_t ou, const float *x, const uint8_t *tab, float *mid, int g, float (*e)(float)) {
-    EXP = e;
+extern "C" void ref_gate_up(int f, const uint8_t *w, uint32_t ou, const float *x, const uint8_t *tab, float *mid, int g) {
     if (f == 0) gu<XXS2>(w, ou, x, tab, mid, g); else if (f == 1) gu<XS2>(w, ou, x, tab, mid, g); else if (f == 2) gu<S2>(w, ou, x, tab, mid, g);
     else if (f == 3) gu<XXS3>(w, ou, x, tab, mid, g); else gu<S3>(w, ou, x, tab, mid, g);
 }

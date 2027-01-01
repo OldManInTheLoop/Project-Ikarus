@@ -1,8 +1,8 @@
 //! Rechenkern: eine Zeile Gewichte in den Registern entpacken und gleich auf bis zu vier Token anwenden, die den Experten nehmen.
 //!
 //! Reihenfolge wie auf der Karte: 32 Spuren, je Gewicht `f·a` gerundet und dann `(f·a)·s + acc` in einem Schritt, am Ende
-//! paarweise über Hälften summiert. `FUSED = false` rundet doppelt, wie die Nachbildung des Kartenkernels auf der CPU; nur
-//! für die Prüfung in `examples/experts_check.rs`.
+//! paarweise über Hälften summiert. Das ergibt dieselben Bits wie `esimd_experts.cpp` (`examples/experts_check`). Eine Fassung, die erst
+//! Gewichte mit gleichem Faktor summiert, war bei vier Token je Experte ein Viertel schneller, rundet aber anders (bis 4ea51ed).
 use std::arch::x86_64::*;
 
 /// Eingänge und innere Breite der Experten von Flash Next.
@@ -140,7 +140,7 @@ fn reduce(a: [__m256; 4]) -> f32 {
 
 /// Eine Zeile Gewichte mal `G` Eingaben, entpackt in den Registern.
 #[target_feature(enable = "avx2,fma,f16c,bmi2")]
-fn dot<const F: u8, const G: usize, const FUSED: bool>(w: &[u8], t: &Tables, x: &[&[f32]; G]) -> [f32; G] {
+fn dot<const F: u8, const G: usize>(w: &[u8], t: &Tables, x: &[&[f32]; G]) -> [f32; G] {
     let ((size, packets), k) = (block(F), x[0].len());
     assert!(k % (32 * packets) == 0 && w.len() == k / (32 * packets) * size && x.iter().all(|x| x.len() == k));
     let mut acc = [[_mm256_setzero_ps(); 4]; G];
@@ -154,18 +154,7 @@ fn dot<const F: u8, const G: usize, const FUSED: bool>(w: &[u8], t: &Tables, x: 
                 let (f, s) = packet::<F>(b, c, d, t);
                 for (x, acc) in x.iter().zip(&mut acc) {
                     let v = |q: usize| _mm256_loadu_ps(x.as_ptr().add((i * packets + c) * 32 + q * 8));
-                    if FUSED {
-                        // Erst die Gewichte mit gleichem Faktor, dann einmal der Faktor: fünf oder sechs Schritte statt acht.
-                        if matches!(F, XS2 | S2 | NL4) {
-                            for h in 0..2 { acc[c % 2 * 2 + h] = _mm256_fmadd_ps(_mm256_fmadd_ps(f[2 * h + 1], v(2 * h + 1), _mm256_mul_ps(f[2 * h], v(2 * h))), s[h], acc[c % 2 * 2 + h]); }
-                        } else {
-                            let mut y = _mm256_mul_ps(f[0], v(0));
-                            for q in 1..4 { y = _mm256_fmadd_ps(f[q], v(q), y); }
-                            acc[c % 4] = _mm256_fmadd_ps(y, s[0], acc[c % 4]);
-                        }
-                    } else {
-                        for q in 0..4 { acc[q] = _mm256_add_ps(acc[q], _mm256_mul_ps(_mm256_mul_ps(f[q], v(q)), s[q / 2])); }
-                    }
+                    for q in 0..4 { acc[q] = _mm256_fmadd_ps(_mm256_mul_ps(f[q], v(q)), s[q / 2], acc[q]); }
                 }
             }
         }
@@ -175,14 +164,14 @@ fn dot<const F: u8, const G: usize, const FUSED: bool>(w: &[u8], t: &Tables, x: 
 
 /// Eine Zeile mal alle Eingaben, je vier teilen sich das Entpacken.
 #[target_feature(enable = "avx2,fma,f16c,bmi2")]
-fn row<const F: u8, const FUSED: bool>(w: &[u8], t: &Tables, x: &[&[f32]], out: &mut [f32]) {
+fn row<const F: u8>(w: &[u8], t: &Tables, x: &[&[f32]], out: &mut [f32]) {
     for (x, o) in x.chunks(4).zip(out.chunks_mut(4)) {
-        macro_rules! go { ($($g:literal)*) => { match x.len() { $($g => o.copy_from_slice(&dot::<F, $g, FUSED>(w, t, x.try_into().unwrap())),)* _ => unreachable!() } } }
+        macro_rules! go { ($($g:literal)*) => { match x.len() { $($g => o.copy_from_slice(&dot::<F, $g>(w, t, x.try_into().unwrap())),)* _ => unreachable!() } } }
         go!(1 2 3 4)
     }
 }
 
-/// e^x, Fehler unter 1e-7 relativ (Test unten). Der eingebaute Befehl der Karte rundet anders.
+/// e^x, Fehler unter 1e-7 relativ (Test unten).
 #[target_feature(enable = "avx2,fma,f16c,bmi2")]
 fn exp8(x: __m256) -> __m256 {
     let x = _mm256_min_ps(_mm256_max_ps(x, _mm256_set1_ps(-87.0)), _mm256_set1_ps(88.0));
@@ -201,13 +190,18 @@ pub fn exp(x: f32) -> f32 {
     unsafe { _mm256_cvtss_f32(exp8(_mm256_set1_ps(x))) }
 }
 
-/// silu(g)·u, Reihenfolge wie auf der Karte.
+/// silu(g)·u, Schritt für Schritt wie `silu` in `esimd_experts.cpp`. Beide Fassungen gemeinsam ändern.
 #[target_feature(enable = "avx2,fma,f16c,bmi2")]
 fn swiglu(g: &[f32; 8], u: &[f32; 8], out: &mut [f32; 8]) {
     unsafe {
         let v = _mm256_loadu_ps(g.as_ptr());
-        let e = _mm256_add_ps(_mm256_set1_ps(1.0), exp8(_mm256_xor_ps(v, _mm256_set1_ps(-0.0))));
-        _mm256_storeu_ps(out.as_mut_ptr(), _mm256_mul_ps(_mm256_div_ps(v, e), _mm256_loadu_ps(u.as_ptr())));
+        let one = _mm256_set1_ps(1.0);
+        let d = _mm256_add_ps(exp8(_mm256_min_ps(_mm256_xor_ps(v, _mm256_set1_ps(-0.0)), _mm256_set1_ps(80.0))), one);
+        let mut i = _mm256_castsi256_ps(_mm256_sub_epi32(_mm256_set1_epi32(0x7EF3_11C7), _mm256_castps_si256(d)));
+        for _ in 0..3 { i = _mm256_fmadd_ps(i, _mm256_fnmadd_ps(d, i, one), i); }
+        let q = _mm256_mul_ps(v, i);
+        let y = _mm256_fmadd_ps(_mm256_fnmadd_ps(d, q, v), i, q);
+        _mm256_storeu_ps(out.as_mut_ptr(), _mm256_mul_ps(y, _mm256_loadu_ps(u.as_ptr())));
     }
 }
 
@@ -216,22 +210,22 @@ fn swiglu(g: &[f32; 8], u: &[f32; 8], out: &mut [f32; 8]) {
 /// # Safety
 /// AVX2, FMA und F16C müssen da sein (`supported`).
 #[target_feature(enable = "avx2,fma,f16c,bmi2")]
-pub unsafe fn gate_up<const FUSED: bool>(fmt: Fmt, gate: &[u8], up: &[u8], t: &Tables, x: &[&[f32]], n0: usize, mid: &mut [&mut [f32]]) {
+pub unsafe fn gate_up(fmt: Fmt, gate: &[u8], up: &[u8], t: &Tables, x: &[&[f32]], n0: usize, mid: &mut [&mut [f32]]) {
     match fmt {
-        Fmt::Iq2Xxs => pairs::<XXS2, FUSED>(fmt, gate, up, t, x, n0, mid), Fmt::Iq2Xs => pairs::<XS2, FUSED>(fmt, gate, up, t, x, n0, mid),
-        Fmt::Iq2S => pairs::<S2, FUSED>(fmt, gate, up, t, x, n0, mid), Fmt::Iq3Xxs => pairs::<XXS3, FUSED>(fmt, gate, up, t, x, n0, mid),
-        Fmt::Iq3S => pairs::<S3, FUSED>(fmt, gate, up, t, x, n0, mid), Fmt::Q2 | Fmt::Iq4Nl => panic!("{fmt:?} gehört zu down"),
+        Fmt::Iq2Xxs => pairs::<XXS2>(fmt, gate, up, t, x, n0, mid), Fmt::Iq2Xs => pairs::<XS2>(fmt, gate, up, t, x, n0, mid),
+        Fmt::Iq2S => pairs::<S2>(fmt, gate, up, t, x, n0, mid), Fmt::Iq3Xxs => pairs::<XXS3>(fmt, gate, up, t, x, n0, mid),
+        Fmt::Iq3S => pairs::<S3>(fmt, gate, up, t, x, n0, mid), Fmt::Q2 | Fmt::Iq4Nl => panic!("{fmt:?} gehört zu down"),
     }
 }
 #[target_feature(enable = "avx2,fma,f16c,bmi2")]
-fn pairs<const F: u8, const FUSED: bool>(fmt: Fmt, gate: &[u8], up: &[u8], t: &Tables, x: &[&[f32]], n0: usize, mid: &mut [&mut [f32]]) {
+fn pairs<const F: u8>(fmt: Fmt, gate: &[u8], up: &[u8], t: &Tables, x: &[&[f32]], n0: usize, mid: &mut [&mut [f32]]) {
     let (size, len, n) = (fmt.row(K), mid[0].len(), x.len());
     assert!(len % 8 == 0 && n == mid.len() && x.iter().all(|x| x.len() == K));
     let (mut buf, mut one) = (vec![[[0f32; 8]; 2]; n], vec![0f32; n]);
     for i in 0..len {
         let at = (n0 + i) * size;
         for (h, w) in [gate, up].into_iter().enumerate() {
-            row::<F, FUSED>(&w[at..at + size], t, x, &mut one);
+            row::<F>(&w[at..at + size], t, x, &mut one);
             for (b, v) in buf.iter_mut().zip(&one) { b[h][i % 8] = *v; }
         }
         if i % 8 == 7 { for (m, b) in mid.iter_mut().zip(&buf) { swiglu(&b[0], &b[1], (&mut m[i - 7..=i]).try_into().unwrap()); } }
@@ -243,13 +237,13 @@ fn pairs<const F: u8, const FUSED: bool>(fmt: Fmt, gate: &[u8], up: &[u8], t: &T
 /// # Safety
 /// Wie `gate_up`.
 #[target_feature(enable = "avx2,fma,f16c,bmi2")]
-pub unsafe fn down<const FUSED: bool>(fmt: Fmt, w: &[u8], t: &Tables, mid: &[&[f32]], n0: usize, out: &mut [&mut [f32]]) {
+pub unsafe fn down(fmt: Fmt, w: &[u8], t: &Tables, mid: &[&[f32]], n0: usize, out: &mut [&mut [f32]]) {
     assert!(fmt.is_down() && mid.len() == out.len() && mid.iter().all(|m| m.len() == N));
     let size = fmt.row(N);
     let mut one = vec![0f32; mid.len()];
     for i in 0..out[0].len() {
         let w = &w[(n0 + i) * size..][..size];
-        if fmt == Fmt::Q2 { row::<TWO, FUSED>(w, t, mid, &mut one) } else { row::<NL4, FUSED>(w, t, mid, &mut one) }
+        if fmt == Fmt::Q2 { row::<TWO>(w, t, mid, &mut one) } else { row::<NL4>(w, t, mid, &mut one) }
         for (o, v) in out.iter_mut().zip(&one) { o[i] = *v; }
     }
 }

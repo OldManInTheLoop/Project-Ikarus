@@ -18,6 +18,8 @@ pub enum Model {
     Flash(Fmt, Fmt),
     /// 768 → 4096 → 768 in MXFP4. `Job::gate` ist leer. Eingaben verschränkt (`nano::turn`), Ausgaben in normaler Folge.
     Nano,
+    /// Wie `Nano`, `Job::down` spaltenweise aus `nano::by_columns`.
+    NanoColumns,
 }
 
 /// Maße: Breite außen und innen, Teile der ersten und zweiten Hälfte.
@@ -28,13 +30,14 @@ impl Model {
         match self {
             Model::Flash(..) => Dims { k: kernel::K, n: kernel::N, gu: 20, dn: 20 },
             Model::Nano => Dims { k: nano::K, n: nano::N, gu: 32, dn: 32 },
+            Model::NanoColumns => Dims { k: nano::K, n: nano::N, gu: 32, dn: 12 },
         }
     }
     /// Bytes von gate, up und down.
     pub fn bytes(self) -> [usize; 3] {
         match self {
             Model::Flash(g, d) => { let u = kernel::N * g.row(kernel::K); [u, u, kernel::K * d.row(kernel::N)] }
-            Model::Nano => [0, nano::BYTES, nano::BYTES],
+            Model::Nano | Model::NanoColumns => [0, nano::BYTES, nano::BYTES],
         }
     }
 }
@@ -77,8 +80,8 @@ impl Batch {
             let x: Vec<&[f32]> = j.x.iter().map(|x| &**x).collect();
             let mut mid: Vec<&mut [f32]> = (0..x.len()).map(|t| std::slice::from_raw_parts_mut(j.mid.add(t * d.n + part * rows), rows)).collect();
             match self.model {
-                Model::Flash(f, _) => kernel::gate_up::<true>(f, &*j.gate, &*j.up, &self.tables.0, &x, part * rows, &mut mid),
-                Model::Nano => nano::up(&*j.up, &self.tables.1, &x, part * rows, &mut mid),
+                Model::Flash(f, _) => kernel::gate_up(f, &*j.gate, &*j.up, &self.tables.0, &x, part * rows, &mut mid),
+                Model::Nano | Model::NanoColumns => nano::up(&*j.up, &self.tables.1, &x, part * rows, &mut mid),
             }
         }
     }
@@ -94,9 +97,10 @@ impl Batch {
                 Model::Flash(_, f) => {
                     let mut m = mid.to_vec();
                     if f == Fmt::Iq4Nl { kernel::swap_nl(&mut m); }
-                    kernel::down::<true>(f, &*j.down, &self.tables.0, &m.chunks_exact(d.n).collect::<Vec<_>>(), part * rows, &mut out);
+                    kernel::down(f, &*j.down, &self.tables.0, &m.chunks_exact(d.n).collect::<Vec<_>>(), part * rows, &mut out);
                 }
                 Model::Nano => nano::down(&*j.down, &self.tables.1, &mid.chunks_exact(d.n).collect::<Vec<_>>(), part * rows, &mut out),
+                Model::NanoColumns => nano::down_columns(&*j.down, &self.tables.1, &mid.chunks_exact(d.n).collect::<Vec<_>>(), part * rows, &mut out),
             }
         }
     }
@@ -257,20 +261,24 @@ mod tests {
 
     /// Dasselbe für Nano.
     #[test]
-    fn nano_does_not_depend_on_workers_or_neighbours() {
+    fn nano_does_not_depend_on_workers_or_neighbours() { for m in [Model::Nano, Model::NanoColumns] { nano_alone(m); } }
+    fn nano_alone(model: Model) {
         let iq = vec![1u8; 33920];
         let half = nano::N * nano::K / 2;
         let w: Vec<[Vec<u8>; 2]> = (0..3).map(|e| [e, e + 9].map(|s| {
             let mut w = noise(nano::BYTES, s);
             w[half..].iter_mut().for_each(|e| *e = 118 + *e % 8);
-            w
+            if s < 9 || model == Model::Nano { return w; }
+            let mut c = vec![0; nano::BYTES];
+            nano::by_columns(&w, &mut c);
+            c
         })).collect();
         let x: Vec<Vec<f32>> = (0..6).map(|t| noise(nano::K, 50 + t).iter().map(|b| (*b as f32 - 127.5) / 64.0).collect()).collect();
         let xs: Vec<&[f32]> = x.iter().map(|x| &x[..]).collect();
         let calc = |pool: &mut Pool, xs: &[&[f32]]| {
             let mut out = vec![vec![0f32; xs.len() * nano::K]; 3];
             let mut jobs: Vec<Job> = w.iter().zip(&mut out).map(|(w, out)| Job { gate: &[], up: &w[0], down: &w[1], x: xs, out }).collect();
-            pool.run(Model::Nano, &mut jobs);
+            pool.run(model, &mut jobs);
             out.iter().map(|o| o.iter().map(|v| v.to_bits()).collect::<Vec<_>>()).collect::<Vec<_>>()
         };
         let mut one = Pool::new(&[], &iq, Duration::ZERO).unwrap();

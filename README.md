@@ -9,7 +9,7 @@
   <a href="README.it.md">Italiano</a>
 </p>
 
-<h1 align="center">Project: Ikarus — <code>v0.1.1</code></h1>
+<h1 align="center">Project: Ikarus — <code>v0.1.2</code></h1>
 
 <p align="center">
   <strong>A from-scratch Rust LLM inference server built exclusively for Intel Arc Pro B70 &amp; B60 GPUs</strong><br>
@@ -35,7 +35,7 @@
 
 > **Hardware & Platform Scope:** Ikarus is **Linux (`x86_64`) only** (Windows and macOS are not supported and not planned) and targets **only Intel Arc Pro B70 and Intel Arc Pro B60 cards**, as these are the only GPUs I have available for development and testing. Both the **Intel Arc Pro B70 (32 GB)** and **Intel Arc Pro B60 (24 GB)** are benchmarked and verified in multi-hour continuous soak tests (27.4 h on B70, 17.5 h on B60 — zero errors). Other GPUs (NVIDIA, AMD, Apple Silicon, older Intel Arc A-series) are not supported and not planned.
 
-One unified binary (`v0.1.1`, 2026-12-28) serves three distinct model architectures — one active model at a time — over **OpenAI** and **Anthropic** APIs, including tool calling, vision, multi-token prediction (MTP), and a built-in **4-language live monitor (DE / EN / IT / FR)** with zero external dependencies.
+One unified binary (`v0.1.2`, 2027-01-01) serves three distinct model architectures — one active model at a time — over **OpenAI** and **Anthropic** APIs, including tool calling, vision, multi-token prediction (MTP), and a built-in **4-language live monitor (DE / EN / IT / FR)** with zero external dependencies.
 
 <p align="center">
   <img src="assets/monitor-live.png" alt="Ikarus live local API monitor running Mistral 5 Nano on Intel Arc Pro B70" width="100%"><br>
@@ -95,7 +95,21 @@ All throughput numbers are client-side medians measured on an **Intel Arc Pro B7
 
 > **Driver Version Warning:** Earlier Intel Compute Runtime, IGC, Level Zero, or Linux `xe` kernel driver versions **may be buggy** on Xe2 / Battlemage GPUs (e.g., kernel hangs, miscompiles, or runtime instability). Always use at least the verified stack above (`26.44.40734.8-0` / IGC `2.43.9` / Linux `xe` `7.3+`) or newer before reporting GPU issues.
 
-### 1. Output & Prefill Throughput (1 Client vs. 8 Concurrent Clients)
+### 1. Latest `v0.1.2` (`8aa1eba`) B70 Benchmark Cards (1 Jan 2027)
+
+Measured on **Intel Arc Pro B70 (32 GB)** with `vh_int4_fp16` KV (`IKV4VH02`, Qwen4 & Flash Next), shared GDN places + vectorized INT8 index (`IKARUS_NANO_INDEX8`, Nano), `LookupChain` + `O(1)` copy cursor, and Nano `WINDOW=8` (`DP_RING=12`):
+
+| Qwen4-35B-A3B (`454 tok/s`) | Mistral 5 Nano 95B (`295 tok/s`) | Qwen3.8-Flash-Next (`207 tok/s`) |
+|---|---|---|
+| [![Qwen4-35B-A3B B70 Benchmark Card](assets/card-b70-qwen4.png)](assets/card-b70-qwen4.png) | [![Mistral 5 Nano 95B B70 Benchmark Card](assets/card-b70-nano.png)](assets/card-b70-nano.png) | [![Qwen3.8-Flash-Next B70 Benchmark Card](assets/card-b70-flash.png)](assets/card-b70-flash.png) |
+
+| Model (`v0.1.2`, B70 32 GB) | VRAM Experts | JSON Copy | Structured JSON | Coding | Conversation | Prose | Prefill (14–18K / 32–41K) | 7 Parallel Chats |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| **Qwen4-35B-A3B** (`MTP K=6`, `VH-INT4`) | **256 / 256** | **454.5** | **337.9** | **277.6** | **193.7** | **158.5** | 8,040 / 7,890 tok/s | **387.3 tok/s** |
+| **Mistral 5 Nano 95B** (`MTP K=3`, `Index INT8`) | **264 / 512** | **294.8** | **176.2** | **148.0** | **125.3** | **141.0** | 5,070 / 4,968 tok/s | **265.6 tok/s** |
+| **Qwen3.8-Flash-Next** (`MTP K=3`, `VH-INT4`) | **301 / 512** | **207.4** | **114.4** | **119.0** | **97.4** | **89.8** | 3,803 / 4,277 tok/s | **185.3 tok/s** |
+
+### 2. Baseline Output & Prefill Throughput (`v0.1.0`, 1 Client vs. 8 Concurrent Clients)
 
 ![Ikarus v0.1.0-alpha Output Throughput on Intel Arc Pro B70](assets/bench-throughput.svg)
 
@@ -241,7 +255,7 @@ Complete direct `ikarus-server` launch configurations for all three models + ful
 ---
 
 <a id="known-limitations"></a>
-## Known Limitations (`v0.1.1`)
+## Known Limitations (`v0.1.2`)
 
 - **Platform & hardware scope:** **Linux (`x86_64`) only** (Windows and macOS are not supported and not planned) and built/tested exclusively for **Intel Arc Pro B70** and **Intel Arc Pro B60** GPUs (I only have these cards available for testing; other GPUs are not supported and not planned).
 - **Remaining decode-step overhead:** ~1.2 ms/step outside GPU kernel times and the 4→5 row latency step (+2.4 ms) on Qwen4 are identified targets for closing the remaining gap to the B70 roofline.

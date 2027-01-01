@@ -122,7 +122,7 @@ fn packed_admission() {
         assert_eq!(Token::from_packed(bad, [0; 4]), Err(Error::InvalidNumber));
     }
     let mut bad = *t.bytes();
-    bad[524..].fill(0);
+    bad[518..].fill(0);
     assert_eq!(Token::from_packed(bad, [0; 4]), Err(Error::InvalidNumber));
 }
 

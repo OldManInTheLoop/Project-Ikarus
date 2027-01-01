@@ -10,7 +10,7 @@ const KERNELS: &[&str] = &["ik_group_rmsnorm", "ik_hc_pre", "ik_hc_mix", "ik_hc_
     "ik_index_group", "ik_index_tail", "ik_mtp_eh_in", "ik_groups_recent", "ik_gather_rows", "ik_map_id", "ik_softmax_part", "ik_softmax_top",
     "ik_norm_rope_batch", "ik_pack_kv4_batch", "ik_index_step_batch", "ik_groups_all_batch", "ik_gather_kv_status", "ik_lang_bias", "ik_lang_add"];
 
-const NANO: &[&str] = &["nano_embed", "nano_gemv_q8", "nano_gemv_q8_2", "nano_gemv_q8_3", "nano_gemv_q8_4", "nano_gemv_q8_5", "nano_gemv_q8_6", "nano_gemv_q8_7", "nano_gemv_q8_8", "nano_head_pick", "nano_head_pick_2", "nano_head_pick_3", "nano_head_pick_4", "nano_gemv_b16", "nano_gemv_b16_2", "nano_gemv_b16_3", "nano_gemv_b16_4", "nano_gemv_b16_5", "nano_gemv_b16_6", "nano_gemv_b16_7", "nano_gemv_b16_8", "nano_gemv_mx", "nano_gemv_mx_4", "nano_rms", "nano_layernorm", "nano_hc_write", "nano_add",
+const NANO: &[&str] = &["nano_embed", "nano_down_columns", "nano_gemv_q8", "nano_gemv_q8_2", "nano_gemv_q8_3", "nano_gemv_q8_4", "nano_gemv_q8_5", "nano_gemv_q8_6", "nano_gemv_q8_7", "nano_gemv_q8_8", "nano_head_pick", "nano_head_pick_2", "nano_head_pick_3", "nano_head_pick_4", "nano_gemv_b16", "nano_gemv_b16_2", "nano_gemv_b16_3", "nano_gemv_b16_4", "nano_gemv_b16_5", "nano_gemv_b16_6", "nano_gemv_b16_7", "nano_gemv_b16_8", "nano_gemv_mx", "nano_gemv_mx_4", "nano_rms", "nano_layernorm", "nano_hc_write", "nano_add",
     "nano_dp_step", "nano_dp_out", "nano_attn_score", "nano_attn_out", "nano_ix_score", "nano_ix_top", "nano_route", "nano_top1", "nano_head_pack", "nano_head_high", "nano_head_high_2", "nano_head_high_3", "nano_head_high_4", "nano_head_high_5", "nano_head_high_6", "nano_head_high_7", "nano_head_high_8", "nano_head_cut", "nano_head_exact", "pre_unpack_q8", "pre_unpack_b16", "pre_norm", "pre_layernorm", "pre_pack", "pre_hc_write",
     "pre_dp_mix", "pre_dp_hist", "pre_dp_out", "pre_kv_put", "pre_ix_key", "pre_ix_score", "pre_pack_tiles"];
 
@@ -70,12 +70,12 @@ fn main() {
         nano.push_str(&fs::read_to_string(PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap()).join(f)).unwrap());
     }
     fs::write(out.join("nano.cl"), nano).unwrap();
-    let builds = [("nano_i4", " -DKV_I4"), ("nano_f32", "")].map(|(stem, more)| {
+    let builds = [("nano_i4", " -DKV_I4"), ("nano_i4_ix8", " -DKV_I4 -DIX_I8"), ("nano_f32", "")].map(|(stem, more)| {
         Command::new("ocloc").args(["compile", "-file", out.join("nano.cl").to_str().unwrap(), "-device", &device, "-output", out.join(stem).to_str().unwrap(),
             "-output_no_suffix", "-options", &format!("-cl-std=CL3.0 -cl-mad-enable -cl-intel-greater-than-4GB-buffer-required{more}")]).spawn().expect("ocloc fehlt")
     });
     for mut b in builds { let st = b.wait().unwrap(); assert!(st.success(), "ocloc nano.cl: {st}"); }
-    for stem in ["nano_i4", "nano_f32"] { gate(&out, stem, "nano_gate.txt", NANO); }
+    for stem in ["nano_i4", "nano_i4_ix8", "nano_f32"] { gate(&out, stem, "nano_gate.txt", NANO); }
     let mut flash = KERNELS.to_vec();
     flash.extend(["ik_add_streams"]);
     gate(&out, "glue", "glue_gate.txt", KERNELS);

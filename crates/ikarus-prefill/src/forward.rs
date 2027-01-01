@@ -67,7 +67,7 @@ pub trait Weights {
         rank_cpu(first, queries, keys)
     }
 
-    fn attention(&self, queries: &[V], histories: &[Vec<[u8; 528]>]) -> R<Vec<V>>;
+    fn attention(&self, queries: &[V], histories: &[Vec<[u8; 520]>]) -> R<Vec<V>>;
 
     fn recurrent(&self, state: &mut [f32], packed: &[f32]) -> R<Vec<V>> {
         recurrent_cpu(state, packed)
@@ -132,7 +132,7 @@ pub fn recurrent_cpu(state: &mut [f32], packed: &[f32]) -> R<Vec<V>> {
 
 pub trait Cache {
     fn append(&mut self, layer: usize, pos: usize, k: &[Head; 2], v: &[Head; 2]) -> R<()>;
-    fn selected(&self, layer: usize, pos: usize, groups: &[u32]) -> R<Vec<[u8; 528]>>;
+    fn selected(&self, layer: usize, pos: usize, groups: &[u32]) -> R<Vec<[u8; 520]>>;
 }
 fn checked(x: V, n: usize) -> R<V> {
     if x.len() != n {

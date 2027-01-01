@@ -245,7 +245,13 @@ fn nano_adapter(gguf: &std::path::Path, slots: usize, context: usize, chunk: usi
         adapter = with_disk(adapter.with_pressure_spill().with_rest(idle_ram()?), gguf, &[])?;
     }
     if turn_marks { adapter = adapter.with_turn_marks(TURN_MARK_MIN); }
-    match drafts { Some(n) => adapter.with_verification(DraftSource::Mtp, n).map_err(String::from), None => Ok(adapter) }
+    match drafts {
+        Some(n) => adapter
+            .with_lookup_chain(!std::env::var("IKARUS_LOOKUP_CHAIN").is_ok_and(|v| v == "0"))
+            .with_verification(DraftSource::Mtp, n)
+            .map_err(String::from),
+        None => Ok(adapter),
+    }
 }
 
 /// IKARUS_IDLE_RAM_S: seconds until an idle conversation leaves the VRAM for RAM. Unset or empty: only when others need the room.
@@ -471,6 +477,7 @@ fn main() {
         match args.verify {
             Some((source, depth)) => adapter
                 .with_verification(source, depth)
+                .map(|a| a.with_lookup_chain(!std::env::var("IKARUS_LOOKUP_CHAIN").is_ok_and(|v| v == "0")))
                 .map_err(String::from),
             None => Ok(adapter),
         }

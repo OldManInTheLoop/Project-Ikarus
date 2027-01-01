@@ -12,8 +12,8 @@ import os, sys
 os.environ['OCL_ICD_VENDORS'] = '/etc/OpenCL/vendors/intel64.icd'
 import ctypes as c, json, time, numpy as np
 from pathlib import Path
-R_DIR = os.environ.get('NANO_REF', '/path/to/nano-ref')
-GGUF = os.environ.get('NANO_GGUF', '/path/to/models/mistral-5-nano/Mistral-5-Nano-95B-A7B-MXFP4-Q8_0-00001-of-00002.gguf')
+R_DIR = os.environ.get('NANO_REF', '/path/to/workspace')
+GGUF = os.environ.get('NANO_GGUF', '/path/to/model')
 sys.path.insert(0, R_DIR); sys.dont_write_bytecode = True
 import nemochonk_ref as R
 
@@ -105,13 +105,13 @@ class Net:
     def state(s, b):
         if b not in s.st:
             f = lambda n, k=4: s.c.buf(n * k); r = up(s.rows, 16)
-            s.st[b] = [s.c.buf(kv_bytes(r, s.half)), s.c.buf(kv_bytes(r, s.half)), f(r * 128, 2)] if s.m.kvh[b] else [f(8 * 16896), f(24 * 64 * 128)]
+            s.st[b] = [s.c.buf(kv_bytes(r, s.half)), s.c.buf(kv_bytes(r, s.half)), f(r * 128, 2)] if s.m.kvh[b] else [f(12 * 16896), f(24 * 64 * 128)]
         return s.st[b]
     def dp(s, b, x, y, pos):
         B = f'blk.{b}.'; hist, S = s.state(b); k = s.c
         s.split(B + 'attn_', x, 'qkv', s.pr); s.gemv(B + 'ssm_alpha.weight', x, s.a); s.gemv(B + 'ssm_beta.weight', x, s.b)
         k('nano_dp_conv', 16896, 64, s.pr, s.w(B + 'ssm_conv1d.weight'), hist, s.co, pos); k('nano_dp_unit', 96 * 16, 64, s.co)
-        k('nano_dp_step', 384 * 16, 64, S, s.co, s.a, s.w(B + 'ssm_dt.bias'), s.w(B + 'ssm_a.weight'), s.b, s.z, 0, 1, 1, 24, 72)
+        k('nano_dp_step', 384 * 16, 64, S, s.co, s.a, s.w(B + 'ssm_dt.bias'), s.w(B + 'ssm_a.weight'), s.b, s.z, 0, 0, 1, 24, 72)
         s.gemv(B + 'attn_gate.weight', x, s.a); k('nano_dp_out', 24 * 16, 64, s.z, s.a, s.w(B + 'ssm_norm.weight'), s.b, float(s.m.eps), 1536); s.gemv(B + 'attn_output.weight', s.b, y)
     def attn(s, b, x, y, pos, top=2048):
         B = f'blk.{b}.'; ks, vs, ix = s.state(b); k = s.c; I_ = B + 'indexer.'

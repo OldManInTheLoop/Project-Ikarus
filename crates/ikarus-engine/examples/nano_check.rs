@@ -8,6 +8,7 @@
 //!                                    mit NANO_LOGITS=ORDNER die Logits der letzten Zeile
 //!   nano_check kopf ZEILEN MAX IDS-DATEI...  Kopf in zwei Stufen gegen den ganzen Kopf: Fehler der oberen vier Bit und ob die 64 besten stimmen.
 //!                                    Liest je Datei höchstens MAX Token nach den ersten 512. NANO_KOPF=DATEI: eine Zeile je Stelle
+//! Mehrere Aufträge trennt `+`, das Modell lädt nur einmal.
 //! IKARUS_GGUF: erster Teil. NANO_KV=f32: KV ohne Rundung. NANO_ROWS, NANO_CTX, NANO_POOL_GIB. IKARUS_SPANNEN=DATEI: Zeitstempel von acht Einzelschritten und acht Runden.
 use ikarus_engine::engine::nano::Nano;
 use ikarus_loader::nano::NanoModel;
@@ -29,9 +30,9 @@ fn main() -> R<()> {
     let m = NanoModel::load(std::path::Path::new(&std::env::var("IKARUS_GGUF")?), 0xe223, 12)?;
     println!("geladen in {:.1} s: dicht {:.2} GiB, Experten {:.2} GiB im RAM", t.elapsed().as_secs_f64(), m.dense_bytes() as f64 / 2f64.powi(30), m.arena.bytes() as f64 / 2f64.powi(30));
     let pool = (env("NANO_POOL_GIB", 20.0) * 2f64.powi(30)) as usize;
-    let mut n = Nano::new(&m, env("NANO_ROWS", 8192.0) as usize, env("NANO_CTX", 131072.0) as usize, if ["gemeinsam", "gruppe"].contains(&a[0].as_str()) { 8 } else { 1 }, !std::env::var("NANO_KV").is_ok_and(|v| v == "f32"), move || Ok(pool))?;
+    let mut n = Nano::new(&m, env("NANO_ROWS", 8192.0) as usize, env("NANO_CTX", 131072.0) as usize, if a.iter().any(|v| ["gemeinsam", "gruppe"].contains(&v.as_str())) { 8 } else { 1 }, !std::env::var("NANO_KV").is_ok_and(|v| v == "f32"), move || Ok(pool))?;
     println!("Pool: {} Experten je Schicht", n.pool_slots());
-    match a[0].as_str() { "soll" => golden(&mut n, &std::fs::read_to_string(&a[1])?), "lauf" => a[2..].iter().try_for_each(|f| run(&mut n, a[1].parse()?, f)), "kopf" => head(&mut n, a[1].parse()?, a[2].parse()?, &a[3..]), "gruppe" => group(&mut n, &std::fs::read_to_string(&a[1])?, a[2].parse()?), "gemeinsam" => together(&mut n, &a[1]), "tempo" => tempo(&mut n, &a[1], &a[2..]), "wahr" => slow(&mut n, &a[1], &a[2..]), _ => Err("soll, lauf, kopf, gruppe, gemeinsam, tempo oder wahr".into()) }
+    a.split(|v| v == "+").try_for_each(|a| match a[0].as_str() { "soll" => golden(&mut n, &std::fs::read_to_string(&a[1])?), "lauf" => a[2..].iter().try_for_each(|f| run(&mut n, a[1].parse()?, f)), "kopf" => head(&mut n, a[1].parse()?, a[2].parse()?, &a[3..]), "gruppe" => group(&mut n, &std::fs::read_to_string(&a[1])?, a[2].parse()?), "gemeinsam" => together(&mut n, &a[1]), "tempo" => tempo(&mut n, &a[1], &a[2..]), "wahr" => slow(&mut n, &a[1], &a[2..]), _ => Err("soll, lauf, kopf, gruppe, gemeinsam, tempo oder wahr".into()) })
 }
 
 /// Eine Stelle: größter Fehler aller Token, größter Betrag bei den 2000 besten, größter einseitiger Fehler (exact - coarse) bei den 2000 besten, Zahl der fehlenden Top-64.
@@ -297,6 +298,8 @@ fn slow(n: &mut Nano, file: &str, lens: &[String]) -> R<()> {
             at = to;
         }
     }
+    let s = n.pool_stats();
+    println!("fehlende Experten {}, davon auf der CPU gerechnet {}", s.missed, s.cpu);
     Ok(())
 }
 /// Prefill einzelner Prompts. Jede Länge fünfmal, die erste mit fremdem Pool.

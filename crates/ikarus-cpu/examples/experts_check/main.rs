@@ -6,9 +6,8 @@ mod plain;
 use plain::Row;
 use std::{collections::BTreeMap, ffi::{CString, c_void}, fs::File, os::unix::fs::FileExt, time::Duration};
 
-type RefGu = unsafe extern "C" fn(i32, *const u8, u32, *const f32, *const u8, *mut f32, i32, extern "C" fn(f32) -> f32);
+type RefGu = unsafe extern "C" fn(i32, *const u8, u32, *const f32, *const u8, *mut f32, i32);
 type RefDn = unsafe extern "C" fn(i32, *const u8, *const f32, *mut f32, i32);
-extern "C" fn exp(x: f32) -> f32 { kernel::exp(x) }
 
 fn fmt(t: Ty) -> Fmt {
     match t { Ty::IQ2XXS => Fmt::Iq2Xxs, Ty::IQ2XS => Fmt::Iq2Xs, Ty::IQ2S => Fmt::Iq2S, Ty::IQ3XXS => Fmt::Iq3Xxs, Ty::IQ3S => Fmt::Iq3S,
@@ -64,15 +63,15 @@ fn main() {
                 for n in [1usize, 2, 4] {
                     let (mut m, mut o) = (vec![0f32; n * 10 * N], vec![0f32; n * 10 * K]);
                     unsafe {
-                        gu(fg as i32, w.as_ptr(), sg as u32, flat.as_ptr(), card.as_ptr(), m.as_mut_ptr(), n as i32, exp);
+                        gu(fg as i32, w.as_ptr(), sg as u32, flat.as_ptr(), card.as_ptr(), m.as_mut_ptr(), n as i32);
                         dn((fd == Fmt::Q2) as i32, wd.as_ptr(), m.as_ptr(), o.as_mut_ptr(), n as i32);
                     }
                     let (mut m1, mut o1) = (vec![0f32; n * N], vec![0f32; n * K]);
                     unsafe {
-                        kernel::gate_up::<false>(fg, g, u, &tables, &xs[..n], 0, &mut m1.chunks_exact_mut(N).collect::<Vec<_>>());
+                        kernel::gate_up(fg, g, u, &tables, &xs[..n], 0, &mut m1.chunks_exact_mut(N).collect::<Vec<_>>());
                         let mut s = m1.clone();
                         if fd == Fmt::Iq4Nl { kernel::swap_nl(&mut s); }
-                        kernel::down::<false>(fd, d, &tables, &s.chunks_exact(N).collect::<Vec<_>>(), 0, &mut o1.chunks_exact_mut(K).collect::<Vec<_>>());
+                        kernel::down(fd, d, &tables, &s.chunks_exact(N).collect::<Vec<_>>(), 0, &mut o1.chunks_exact_mut(K).collect::<Vec<_>>());
                     }
                     for t in 0..n {
                         total += 1;

@@ -98,9 +98,12 @@ impl<'m> Graph for Nano<'m> {
     }
     fn rewind(&mut self, slot: usize, mark: &Self::Snapshot) -> Result<(), String> { Nano::load(self, slot, mark).map_err(text) }
 }
+/// Höchste MTP-Entwurfstiefe von Nano; LookupChain darf darüber hinaus bis `WINDOW` (8 Zeilen) auffüllen.
+const DRAFT_MAX: usize = 3;
+
 impl VerifyGraph for Nano<'_> {
     fn next_noise(&mut self, slot: usize, noise: Option<ikarus_sampler::Noise>) { Nano::next_noise(self, slot, noise); }
-    fn draft_ids(&mut self, slot: usize, pos: usize, anchor: u32, count: usize) -> Result<Vec<u32>, String> { self.draft(slot, pos, anchor, count.min(WINDOW - 1)).map(ids).map_err(text) }
+    fn draft_ids(&mut self, slot: usize, pos: usize, anchor: u32, count: usize) -> Result<Vec<u32>, String> { self.draft(slot, pos, anchor, count.min(DRAFT_MAX)).map(ids).map_err(text) }
     fn winners(&mut self, slot: usize, pos: usize, window: &[u32]) -> Result<Vec<u32>, String> { self.verify(slot, pos, window).map(ids).map_err(text) }
     fn logits(&mut self, rows: usize) -> Result<std::borrow::Cow<'_, [f32]>, String> { self.verify_rows(rows).map(Into::into).map_err(text) }
     fn best(&mut self, rows: usize) -> Option<&[Vec<(u32, f32)>]> { self.verify_best(rows) }
@@ -109,7 +112,7 @@ impl VerifyGraph for Nano<'_> {
     fn keep_rows(&mut self, slot: usize, rows: usize) -> Result<(), String> { self.accept(slot, rows).map_err(text) }
     fn discard_rows(&mut self, slot: usize) -> Result<(), String> { self.accept(slot, 0).map_err(text) }
     fn draft_group(&mut self, jobs: &[(usize, usize, u32, usize)]) -> Result<Option<Vec<Vec<u32>>>, String> {
-        let cut: Vec<_> = jobs.iter().map(|&(s, pos, id, n)| (s, pos, id, n.min(WINDOW - 1))).collect();
+        let cut: Vec<_> = jobs.iter().map(|&(s, pos, id, n)| (s, pos, id, n.min(DRAFT_MAX))).collect();
         Nano::draft_group(self, &cut).map(|v| Some(v.into_iter().map(ids).collect())).map_err(text)
     }
     fn group_max(&self) -> usize { ikarus_engine::engine::resident::GROUP_MAX }
@@ -124,5 +127,6 @@ impl VerifyGraph for Nano<'_> {
             [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 35.8, 41.1]])
     }
     fn winners_group(&mut self, jobs: &[(usize, usize, &[u32])]) -> Result<Option<Vec<Vec<u32>>>, String> { self.verify_group(jobs).map(|v| Some(v.into_iter().map(ids).collect())).map_err(text) }
+    fn max_window(&self) -> usize { WINDOW }
     fn keep_group(&mut self, keep: &[usize]) -> Result<(), String> { self.accept_group(keep).map_err(text) }
 }

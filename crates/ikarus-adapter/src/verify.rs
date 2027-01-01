@@ -286,10 +286,23 @@ impl LookupChain {
     const LONG: usize = 8;
     /// A row pays when its chance to be kept exceeds its share of the round time (B70: 3 to 4 ms at 80 tokens/s).
     const PAYS: f64 = 0.3;
+    /// Exact 16-token match and proven >=90% long-repeat acceptance before skipping GPU MTP drafting.
+    const DIRECT_MATCH: usize = 16;
+    const DIRECT_MIN_Q: f64 = 0.90;
 
     pub(crate) fn new() -> Self {
-        // Two tokens of prior belief each.
-        Self { seen: [(1.2, 2.0), (1.8, 2.0)] }
+        // Two tokens of prior belief each; long starts below DIRECT_MIN_Q so MTP verifies the first match.
+        Self { seen: [(1.2, 2.0), (1.7, 2.0)] }
+    }
+
+    /// Take a full long repeat directly from context without running GPU MTP drafting.
+    fn take_long(&self, ids: &mut Vec<u32>, p: Option<ikarus_lookup::Proposal<'_>>, min_drafts: usize) -> Option<Chain> {
+        let p = p?;
+        let (ok, n) = self.seen[1];
+        if p.matched < Self::DIRECT_MATCH || p.drafts.len() < min_drafts || ok / n < Self::DIRECT_MIN_Q {
+            return None;
+        }
+        self.extend(ids, Some(p))
     }
 
     /// `ids`: anchor and MTP drafts.
@@ -362,6 +375,8 @@ pub trait VerifyGraph {
     fn round_costs(&self) -> Option<&'static [f64]> { None }
     /// Winners of every window (slot, position, anchor and drafts) in one pass, or None without any effect.
     fn winners_group(&mut self, _jobs: &[(usize, usize, &[u32])]) -> Result<Option<Vec<Vec<u32>>>, String> { Ok(None) }
+    /// Largest verify window (anchor + drafts) accepted for a single slot.
+    fn max_window(&self) -> usize { ikarus_lookup::MAX_DRAFTS + 1 }
     /// Rows to keep per window, in the same order. Nothing may run between the two calls.
     fn keep_group(&mut self, _keep: &[usize]) -> Result<(), String> { Err("no group".into()) }
 }
@@ -422,8 +437,8 @@ impl<G: Graph> Adapter<G> {
             }
             shares = Some(self.joint.depths(&keep));
         }
-        // With a lookup chain the length of one window depends on the drafts of the others.
-        let mut together = (self.joint.drafts && (self.lookup_chain.is_none() || self.own_pace) && shares.as_ref().is_some_and(|d| d.iter().filter(|&&d| d > 0).count() > 1))
+        // Keep batched draft_group active when multiple slots draft together; lookup_chain extends single-slot rounds.
+        let mut together = (self.joint.drafts && shares.as_ref().is_some_and(|d| d.iter().filter(|&&d| d > 0).count() > 1))
             .then(Vec::new);
         let mut gpu_touched = false;
         let classify = |touched: bool, msg: &'static str| {
@@ -487,22 +502,42 @@ impl<G: Graph> Adapter<G> {
                     }
                     DraftSource::Mtp if together.is_some() => together.as_mut().unwrap().push((idx, position, token, limit)),
                     DraftSource::Mtp => {
-                        gpu_touched = true;
-                        let drafts = graph
-                            .verifier()
-                            .ok_or_else(|| VerifyErr::Fatal("no verifier".into()))?
-                            .draft_ids(idx, position, token, limit)
-                            .map_err(VerifyErr::Fatal)?;
-                        // Fewer are fine: the graph may stop at an unsure draft (Flash-Next).
-                        if drafts.len() > limit {
-                            return Err(VerifyErr::Fatal("invalid MTP draft count".into()));
-                        }
-                        ids.extend(drafts);
+                        let max_w = graph.verifier().map_or(ikarus_lookup::MAX_DRAFTS + 1, |v| v.max_window());
+                        let room = ikarus_lookup::MAX_DRAFTS.min(max_w.saturating_sub(1)).min(rows - 1).min(remaining);
                         if let Some(c) = &self.lookup_chain {
                             let lookup = confirmed(&mut slot.lookup, kv.context, &slot.ids, position, token)
                                 .map_err(|e| classify(gpu_touched, e))?;
-                            let room = ikarus_lookup::MAX_DRAFTS.min(rows - 1).min(remaining);
-                            chained = c.extend(&mut ids, lookup.proposal(room).map(|p| ikarus_lookup::Proposal { drafts: text_part(p.drafts), ..p }).filter(|p| !p.drafts.is_empty()));
+                            let prop = lookup.proposal(room)
+                                .map(|p| ikarus_lookup::Proposal { drafts: text_part(p.drafts), ..p })
+                                .filter(|p| !p.drafts.is_empty());
+                            let src = prop.map(|p| p.source);
+                            chained = c.take_long(&mut ids, prop, limit);
+                            if let (Some(_), Some(s), Some(l)) = (chained, src, slot.lookup.as_mut()) {
+                                l.set_cursor(s);
+                            }
+                        }
+                        if chained.is_none() {
+                            gpu_touched = true;
+                            let drafts = graph
+                                .verifier()
+                                .ok_or_else(|| VerifyErr::Fatal("no verifier".into()))?
+                                .draft_ids(idx, position, token, limit)
+                                .map_err(VerifyErr::Fatal)?;
+                            // Fewer are fine: the graph may stop at an unsure draft (Flash-Next).
+                            if drafts.len() > limit {
+                                return Err(VerifyErr::Fatal("invalid MTP draft count".into()));
+                            }
+                            ids.extend(drafts);
+                            if let (Some(c), Some(lookup)) = (&self.lookup_chain, slot.lookup.as_ref()) {
+                                let prop = lookup.proposal(room)
+                                    .map(|p| ikarus_lookup::Proposal { drafts: text_part(p.drafts), ..p })
+                                    .filter(|p| !p.drafts.is_empty());
+                                let src = prop.map(|p| p.source);
+                                chained = c.extend(&mut ids, prop);
+                                if let (Some(_), Some(s), Some(l)) = (chained, src, slot.lookup.as_mut()) {
+                                    l.set_cursor(s);
+                                }
+                            }
                         }
                     }
                 }
@@ -582,8 +617,8 @@ impl<G: Graph> Adapter<G> {
                     if let (Some(c), Some(chain)) = (&mut self.lookup_chain, chained) { c.observe(chain, tested, accepted); }
                     ids.truncate(row.keep());
                     kv.slots[idx].staged = Some(ids);
-                    // The round time says nothing about this slot alone.
-                    if let (true, Some(pol)) = (limit > 0, kv.slots[idx].mtp_policy.as_mut()) { pol.observe_with_limit(tested, accepted, limit, f64::NAN); }
+                    // The round time says nothing about this slot alone; skip pure lookup-chain rounds.
+                    if let (true, Some(pol)) = (limit > 0 && !chained.is_some_and(|ch| ch.mtp == 0), kv.slots[idx].mtp_policy.as_mut()) { pol.observe_with_limit(tested, accepted, limit, f64::NAN); }
                 }
                 self.joint.observe(results.len(), rows, round.elapsed().as_secs_f64() * 1e3);
                 return Ok(Some(results));
@@ -616,7 +651,7 @@ impl<G: Graph> Adapter<G> {
             ids.truncate(row.keep());
             kv.slots[idx].staged = Some(ids);
             v.keep_rows(idx, row.keep()).map_err(VerifyErr::Fatal)?;
-            if adaptive && limit > 0 {
+            if adaptive && limit > 0 && !chained.is_some_and(|ch| ch.mtp == 0) {
                 let accepted = row.keep().saturating_sub(1);
                 let ms = if tested_drafts > 0 { draft_ms + verify_start.elapsed().as_secs_f64() * 1e3 } else { f64::NAN };
                 if let Some(pol) = kv.slots[idx].mtp_policy.as_mut() {
@@ -779,5 +814,52 @@ mod chain_tests {
         c.extend(&mut ids, p(12));
         assert_eq!(ids.len(), 6);
         c.observe(chain, 5, 1);
+    }
+
+    #[test]
+    fn nano_window_cap_fills_early_stop_without_exceeding_four() {
+        let p = |room: usize| Some(ikarus_lookup::Proposal {
+            source: 9,
+            matched: 12,
+            drafts: &[5, 6, 7, 8, 9][..room.min(5)],
+        });
+        let c = LookupChain::new();
+        // Nano WINDOW=4 -> room = 3: MTP brach nach 1 Entwurf ab -> Lookup füllt bis 3 Entwürfe (4 Zeilen).
+        let mut ids = vec![1, 5];
+        assert!(c.extend(&mut ids, p(3)).is_some());
+        assert_eq!(ids, [1, 5, 6, 7]);
+        // MTP lieferte schon 3 Entwürfe (4 Zeilen) -> kein weiterer Entwurf.
+        let mut full = vec![1, 5, 6, 7];
+        assert!(c.extend(&mut full, p(3)).is_none());
+        assert_eq!(full, [1, 5, 6, 7]);
+        // MTP brach bei 0 Entwürfen ab, aber langer Kontext-Treffer (matched >= 8) -> bis 3 Entwürfe.
+        let mut zero = vec![1];
+        assert!(c.extend(&mut zero, p(3)).is_some());
+        assert_eq!(zero, [1, 5, 6, 7]);
+    }
+
+    #[test]
+    fn take_long_skips_mtp_only_for_full_high_confidence_repeats() {
+        let full = Some(ikarus_lookup::Proposal { source: 9, matched: 16, drafts: &[5, 6, 7, 8, 9, 10, 11] });
+        let short_match = Some(ikarus_lookup::Proposal { source: 9, matched: 12, drafts: &[5, 6, 7, 8, 9, 10, 11] });
+        let short_drafts = Some(ikarus_lookup::Proposal { source: 9, matched: 16, drafts: &[5, 6, 7] });
+        let mut c = LookupChain::new();
+        // Cold start (0.85 < 0.90) does not skip MTP until a long match is confirmed.
+        assert!(c.take_long(&mut vec![1], full, 6).is_none());
+        let mut warm = vec![1, 5, 6, 7, 8, 9, 10];
+        let ext = c.extend(&mut warm, full).unwrap();
+        c.observe(ext, 7, 7);
+        c.observe(ext, 7, 7);
+        // Short match or fewer drafts than MTP limit -> do not skip MTP.
+        assert!(c.take_long(&mut vec![1], short_match, 6).is_none());
+        assert!(c.take_long(&mut vec![1], short_drafts, 6).is_none());
+        // Full 16-token match with proven acceptance -> skip MTP and take all 7 drafts.
+        let mut ids = vec![1];
+        let chain = c.take_long(&mut ids, full, 6).unwrap();
+        assert_eq!(chain.mtp, 0);
+        assert_eq!(ids, [1, 5, 6, 7, 8, 9, 10, 11]);
+        // After a miss, long acceptance drops below DIRECT_MIN_Q -> fall back to MTP.
+        c.observe(chain, 7, 0);
+        assert!(c.take_long(&mut vec![1], full, 6).is_none());
     }
 }

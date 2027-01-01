@@ -59,16 +59,54 @@ inline void kv_store(const global float *x, global KVT *b, uint at) {
     vstore16(v, 0, KV_ROW(b, at) + l * 16);
 #endif
 }
-// Indexschlüssel in FP16 wie in der Engine, gerundet nach der Norm.
 #define RD_H(p) convert_float(as_half(intel_sub_group_block_read_us((const global ushort *)(p))))
+// Indexschlüssel zu 128 Werten, gerundet nach der Norm, gekachelt [n/16][128][16], damit eine Spur eine Zeile ist. Ohne Schalter FP16 wie
+// in der Engine. Mit -DIX_I8 INT8 mit einer FP16-Skala je Schlüssel, Spitze / 127: hinter den 2048 Byte einer Kachel stehen ihre 16
+// Skalen (auf 2112 Byte = 64-Byte-Ausrichtung wie KV gepolstert). Die Skala ist positiv und zieht sich aus Produkt, relu und Summe
+// heraus, gerechnet wird sie erst auf den Score.
+#ifdef IX_I8
+#pragma OPENCL EXTENSION cl_intel_subgroups_char : enable
+#define IXT char
+#define IX_TILE 2112
+#define IX_RD(p) convert_float(as_char(intel_sub_group_block_read_uc((const global uchar *)(p))))
+#define IX_SC(tile) RD_H((tile) + 2048)
+inline float ix_step(float peak) { float s = convert_float(convert_half_rte(peak / 127.f)); return s > 0.f ? s : 1.f; }
+#define IX_PUT(ks, pos, i, v, s) (ks)[(ulong)((pos) / 16) * IX_TILE + (i) * 16 + (pos) % 16] = convert_char_sat_rte(clamp((v) / (s), -127.f, 127.f))
+#define IX_PUT_SC(ks, pos, s) ((global half *)((ks) + (ulong)((pos) / 16) * IX_TILE + 2048))[(pos) % 16] = convert_half_rte(s)
+#else
+#define IXT half
+#define IX_TILE 2048
+#define IX_RD(p) RD_H(p)
+#define IX_SC(tile) 1.f
+#define IX_PUT(ks, pos, i, v, s) (ks)[(ulong)((pos) / 16) * IX_TILE + (i) * 16 + (pos) % 16] = convert_half_rte(v)
+#endif
 
 #define UNROLL __attribute__((opencl_unroll_hint))
 // Nummer der Untergruppe bei Gruppen zu 64. Aus get_global_id erkennt der Compiler nicht, dass alle Spuren dieselbe haben, und liest dann
 // auch gemeinsame Werte 16-mal.
 #define SUBGROUP (get_group_id(0) * 4 + get_sub_group_id())
-enum { ROWS = 4, DP_RING = 8, DP_S = 24 * 64 * 128, ATT_ROW = 16 * 2056 };
+enum { ROWS = 4, DP_RING = 12, DP_S = 24 * 64 * 128, ATT_ROW = 16 * 2056 };
 
-inline float relu2(float x) { float t = 16.f * tanh(max(x, 0.f) * (1.f / 16.f)); return t * t; }
+// (16 tanh(max(y, 0) / 16))². Jeder Schritt ist genau gerundet und steht so auch in `relu2` von ikarus-cpu: tanh, exp und die Division
+// der Karte runden anders als die CPU, und dann hinge ein Text davon ab, wo ein Experte gerechnet wird. Beide Fassungen gemeinsam ändern.
+inline float relu2(float y) {
+    float x = min(max(y, 0.f) * 0.125f, 40.f), n = rint(x * 0x1.715476p+0f), r = fma(-n, -2.12194440e-4f, fma(-n, 0.693359375f, x));
+    float p = 1.f / 5040.f;
+    p = fma(p, r, 1.f / 720.f); p = fma(p, r, 1.f / 120.f); p = fma(p, r, 1.f / 24.f); p = fma(p, r, 1.f / 6.f); p = fma(p, r, 0.5f); p = fma(p, r, 1.f);
+    float two = as_float((convert_int(n) + 127) << 23), t = fma(p * r, two, two - 1.f), d = t + 2.f;
+    float i = as_float(0x7EF311C7 - as_int(d));
+    i = fma(i, fma(-d, i, 1.f), i); i = fma(i, fma(-d, i, 1.f), i); i = fma(i, fma(-d, i, 1.f), i);
+    float q = t * i, v = 16.f * fma(fma(-d, q, t), i, q);
+    return v * v;
+}
+// Summe der 16 Spuren, Hälften aufeinander: So übersetzt ocloc `sub_group_reduce_add` für bmg-g31, und so rechnet die CPU. Die CPU-Laufzeit
+// von OpenCL addiert anders, die Prüfung `nano_gleich.py` schreibt die Folge deshalb aus.
+#ifdef HALVES
+inline float lanes(float v) { v += sub_group_shuffle(v, get_sub_group_local_id() ^ 8); v += sub_group_shuffle(v, get_sub_group_local_id() ^ 4);
+    v += sub_group_shuffle(v, get_sub_group_local_id() ^ 2); return v + sub_group_shuffle(v, get_sub_group_local_id() ^ 1); }
+#else
+#define lanes sub_group_reduce_add
+#endif
 inline float silu(float x) { return x / (1.f + exp(-x)); }
 inline float squash(float x) { return 1.f / (1.f + exp(-x)); }
 // Eingänge der Expertenkernel liegen verschränkt: Wert n eines 64er-Blocks an Platz n % 4 * 16 + n % 64 / 4. Dann trägt jede Spur ein
@@ -290,11 +328,82 @@ kernel SG16 WG(64) void NAME(const global uchar *pool, ulong8 at, uint16 w0, uin
         } \
     } \
     UNROLL for (uint t = 0; t < M; ++t) if (to[t] != ~0u) UNROLL for (uint r = 0; r < 4; ++r) { \
-        float v = sub_group_reduce_add(acc[t][r]); \
+        float v = lanes(acc[t][r]); \
         if (l == 0) y[(ulong)to[t] * N + (down ? n0 + r : turn(n0 + r))] = down ? v : relu2(v); \
     } \
 }
 GEMV_MX(nano_gemv_mx, 1) GEMV_MX(nano_gemv_mx_4, 4)
+
+// down, nur Spalten mit einem Zwischenwert ungleich null: Nach der gekappten ReLU² sind rund 88 % null. Vorbild: Basalt, mxfp4_down_sparse.cuh.
+// W liegt spaltenweise (`by_columns` in ikarus-cpu): je Block aus 32 Spalten 768 Exponenten, dann 32 Spalten zu 384 Bytes, Byte c * 32 + i mit
+// Zeile c * 64 + i unten und c * 64 + 32 + i oben. at[p] Beginn von W, who[p] Platz des Paars aus Token und Experte.
+// Je Paar 6 / U Gruppen zu U * 128 Zeilen (eine Cachezeile je Spalte und 128 Zeilen), darin G Untergruppen mit je 128 / G Blöcken. Jede
+// Untergruppe weiß vor dem Rechnen, welche Spalten sie braucht, und lädt alle voraus: Nacheinander geholt wartet sie auf jede einzeln.
+// Die Teilsummen werden in fester Folge addiert, und kein Paar sieht ein anderes: Das Ergebnis hängt nicht von den Nachbarn ab.
+#ifdef cl_khr_subgroup_ballot
+#pragma OPENCL EXTENSION cl_khr_subgroup_ballot : enable
+#define LANES_OF(c) sub_group_ballot(c).x
+#else
+#define LANES_OF(c) sub_group_reduce_add((c) ? 1u << get_sub_group_local_id() : 0u)
+#endif
+#ifdef cl_intel_subgroup_buffer_prefetch
+#define AHEAD(p) intel_sub_group_block_prefetch_uc4(p)
+#else
+#define AHEAD(p)
+#endif
+#define DOWN_COLUMNS(NAME, U, G, PF) \
+kernel SG16 WG(G * 16) void NAME(const global uchar *pool, ulong16 at, uint16 who, const global float *x, global float *y, local float *part) { \
+    uint p = get_group_id(0) / (6 / U), first = get_group_id(0) % (6 / U) * U, sg = get_sub_group_id(), l = get_sub_group_local_id(); \
+    const global uchar *w = pool + at[p] + sg * (128 / G) * 13056; \
+    x += (ulong)who[p] * 4096 + sg * (4096 / G); \
+    float4 v[64 / G]; \
+    uint4 on[64 / G]; \
+    uchar8 ex[128 / G][U]; \
+    UNROLL for (uint b = 0; b < 64 / G; ++b) v[b] = as_float4(intel_sub_group_block_read4((const global uint *)(x + b * 64))); \
+    UNROLL for (uint b = 0; b < 128 / G; ++b) UNROLL for (uint u = 0; u < U; ++u) ex[b][u] = intel_sub_group_block_read_uc8(w + b * 13056 + (first + u) * 128); \
+    UNROLL for (uint b = 0; b < 64 / G; ++b) UNROLL for (uint j = 0; j < 4; ++j) { \
+        on[b][j] = LANES_OF(v[b][j] != 0.f); \
+        if (PF) for (uint left = on[b][j]; left; left &= left - 1) { \
+            uint lane = ctz(left); \
+            const global uchar *col = w + (b * 2 + lane / 8) * 13056 + 768 + (lane % 8 * 4 + j) * 384 + first * 64; \
+            UNROLL for (uint u = 0; u < U; ++u) AHEAD(col + u * 64); \
+        } \
+    } \
+    float acc[U * 8]; \
+    UNROLL for (uint i = 0; i < U * 8; ++i) acc[i] = 0.f; \
+    UNROLL for (uint b = 0; b < 128 / G; ++b) { \
+        uint4 m = on[b / 2] >> b % 2 * 8 & 0xff; \
+        if (!(m.x | m.y | m.z | m.w)) continue; \
+        float sum[U * 8]; \
+        UNROLL for (uint i = 0; i < U * 8; ++i) sum[i] = 0.f; \
+        UNROLL for (uint j = 0; j < 4; ++j) for (uint left = m[j]; left; left &= left - 1) { \
+            uint lane = ctz(left); \
+            float f = sub_group_broadcast(v[b / 2][j], b % 2 * 8 + lane); \
+            const global uchar *col = w + b * 13056 + 768 + (lane * 4 + j) * 384 + first * 64; \
+            uchar4 q[U]; \
+            UNROLL for (uint u = 0; u < U; ++u) q[u] = intel_sub_group_block_read_uc4(col + u * 64); \
+            UNROLL for (uint i = 0; i < U * 4; ++i) { \
+                ushort c = q[i / 4][i % 4]; \
+                float2 e = convert_float2(as_half2((short2)((short)(c << 12), (short)(c << 8)) >> (short)3 & (short)0x8E00)); \
+                sum[i / 2 * 4 + i % 2] = mad(e.x, f, sum[i / 2 * 4 + i % 2]); \
+                sum[i / 2 * 4 + 2 + i % 2] = mad(e.y, f, sum[i / 2 * 4 + 2 + i % 2]); \
+            } \
+        } \
+        UNROLL for (uint i = 0; i < U * 8; ++i) acc[i] = mad(sum[i], as_float(((uint)ex[b][i / 8][i % 8] + 14) << 23), acc[i]); \
+    } \
+    UNROLL for (uint i = 0; i < U * 8; ++i) part[sg * (U * 128) + i * 16 + l] = acc[i]; \
+    barrier(CLK_LOCAL_MEM_FENCE); \
+    for (uint n = get_local_id(0); n < U * 128; n += G * 16) { \
+        float t = 0.f; \
+        UNROLL for (uint r = 0; r < G; ++r) t += part[r * (U * 128) + n]; \
+        y[(ulong)who[p] * 768 + first * 128 + n] = t; \
+    } \
+}
+DOWN_COLUMNS(nano_down_columns, 1, 32, 1)
+#ifdef NANO_BENCH // Fassungen für nano_down_bench: Zeilen / 128, Untergruppen, vorausladen
+DOWN_COLUMNS(columns_1_32_0, 1, 32, 0) DOWN_COLUMNS(columns_1_16_1, 1, 16, 1) DOWN_COLUMNS(columns_2_32_1, 2, 32, 1)
+DOWN_COLUMNS(columns_2_16_1, 2, 16, 1) DOWN_COLUMNS(columns_2_16_0, 2, 16, 0) DOWN_COLUMNS(columns_3_16_1, 3, 16, 1)
+#endif
 
 // RMSNorm über D Werte einer gewichteten Summe von S Strömen: out = rms(sum_s c[s] X[s]) * w. Auch für die Experten
 // (S = Zahl der Experten, c = ihre Gewichte) und als einfache Norm (S = 1, c = 1). cs, os: Abstand von c und out je Zeile.
@@ -376,10 +485,10 @@ kernel SG16 void nano_dp_unit(global float *co) {
 }
 
 // Teil 3: Zustand S [slots][24][64][128]. Zeilen sind voneinander unabhängig, je Untergruppe vier. Zerfall einmal, dann drei
-// Householder-Schritte nacheinander, danach lesen. Gelesen wird Platz from, der Stand nach Zeile t kommt auf (from + 1 + t) % slots.
-// Nach n behaltenen Zeilen gilt also Platz (from + n) % slots. Ohne Vorschläge genügt slots = 1. as, bs: Zeilenabstand von alpha und beta.
+// Householder-Schritte nacheinander, danach lesen. Gelesen wird Platz from. Je vier Bits in targets geben das Ziel einer Zeile an.
+// Kurzer Prefill nutzt immer from als Ziel. as, bs: Zeilenabstand von alpha und beta.
 kernel SG16 void nano_dp_step(global float *S, const global float *co, const global float *alpha, const global float *dt,
-                              const global float *a, const global float *beta, global float *out, uint from, uint slots, uint rows, uint as, uint bs) {
+                              const global float *a, const global float *beta, global float *out, uint from, uint targets, uint rows, uint as, uint bs) {
     uint row = get_global_id(0) / 16 * 4, h = row / 64, l = get_sub_group_local_id();
     global float *st = S + (ulong)from * DP_S + row * 128;
     float s[4][8], kv[8];
@@ -399,7 +508,7 @@ kernel SG16 void nano_dp_step(global float *S, const global float *co, const glo
                 for (uint i = 0; i < 8; ++i) s[r][i] = mad(t, kv[i], s[r][i]);
             }
         }
-        st = S + (ulong)((from + 1 + z) % slots) * DP_S + row * 128;
+        st = S + (ulong)((targets >> (4 * z)) & 15u) * DP_S + row * 128;
         for (uint i = 0; i < 8; ++i) kv[i] = RD(co + h * 128 + i * 16);
         for (uint r = 0; r < 4; ++r) {
             float t = 0.f;
@@ -473,26 +582,52 @@ kernel SG16 WG(1024) void nano_attn_out(const global float *a, const global KVT 
     o[l * 256 + col * 16 + sg] = s / z;
 }
 
-// K und V der neuen Zeile ablegen. Der Indexschlüssel liegt gekachelt [n/16][128][16], damit eine Spur eine Zeile ist.
+// K und V der neuen Zeile ablegen.
 kernel SG16 WG(16) void nano_kv_put(const global float *k, const global float *v, global KVT *ks, global KVT *vs, uint pos) {
     uint r = get_global_id(1);
     if (get_group_id(0)) kv_store(v + r * 256, vs, pos + r); else kv_store(k + r * 256, ks, pos + r);
 }
-kernel void nano_ix_put(const global float *k, global half *ks, uint pos) { uint i = get_global_id(0), r = get_global_id(1); pos += r; ks[(ulong)(pos / 16) * 2048 + i * 16 + pos % 16] = convert_half_rte(k[r * 128 + i]); }
+kernel void nano_ix_put(const global float *k, global IXT *ks, uint pos) {
+    uint i = get_global_id(0), r = get_global_id(1);
+    pos += r; k += r * 128;
+#ifdef IX_I8
+    float s = 0.f;
+    for (uint j = 0; j < 128; ++j) s = max(s, fabs(k[j]));
+    s = ix_step(s);
+    if (i == 0) IX_PUT_SC(ks, pos, s);
+#endif
+    IX_PUT(ks, pos, i, k[i], s);
+}
 
 // score[u] = sum_h relu(q_h·k_u) w_h. Der feste Faktor 1/sqrt(512) ändert die Rangfolge nicht und entfällt. Schlüssel werden für
 // alle Zeilen einmal gelesen. Scores hinter der eigenen Position sind ungültig, nano_ix_top liest sie nicht.
-kernel SG16 void nano_ix_score(const global float *q, const global half *k, const global float *hw, global float *score, uint stride, uint rows, uint hs) {
+kernel SG16 void nano_ix_score(const global float *q, const global IXT *k, const global float *hw, global float *score, uint stride, uint rows, uint hs) {
     uint b = get_global_id(0) / 16;
     float a[ROWS][4] = {{0}};
+    k += (ulong)b * IX_TILE;
+#ifdef IX_I8
+    for (uint c = 0; c < 128; c += 8) {
+        float8 kf = convert_float8(as_char8(intel_sub_group_block_read_uc8((const global uchar *)(k + c * 16))));
+        UNROLL for (uint t = 0; t < ROWS; ++t) if (t < rows) UNROLL for (uint h = 0; h < 4; ++h) {
+            float8 qv = vload8(0, q + t * 512 + h * 128 + c);
+            float v = a[t][h];
+            v = mad(kf.s0, qv.s0, v); v = mad(kf.s1, qv.s1, v); v = mad(kf.s2, qv.s2, v); v = mad(kf.s3, qv.s3, v);
+            v = mad(kf.s4, qv.s4, v); v = mad(kf.s5, qv.s5, v); v = mad(kf.s6, qv.s6, v); v = mad(kf.s7, qv.s7, v);
+            a[t][h] = v;
+        }
+    }
+    const float sc = IX_SC(k);
+#else
     for (uint c = 0; c < 128; ++c) {
-        float kv = RD_H(k + (ulong)b * 2048 + c * 16);
+        float kv = IX_RD(k + c * 16);
         UNROLL for (uint t = 0; t < ROWS; ++t) if (t < rows) UNROLL for (uint h = 0; h < 4; ++h) a[t][h] = mad(kv, q[t * 512 + h * 128 + c], a[t][h]);
     }
+    const float sc = 1.f;
+#endif
     UNROLL for (uint t = 0; t < ROWS; ++t) if (t < rows) {
         float s = 0.f;
         UNROLL for (uint h = 0; h < 4; ++h) s = mad(max(a[t][h], 0.f), hw[t * hs + h], s);
-        WR(score + (ulong)t * stride + b * 16, s);
+        WR(score + (ulong)t * stride + b * 16, s * sc);
     }
 }
 

@@ -15,7 +15,8 @@ impl<'m> Resident<'m> {
     /// Everything the byte order of a snapshot depends on. Whoever changes the regions or their meaning raises the first number.
     pub fn snapshot_layout(&self) -> Result<String, E> {
         let mark: usize = self.state_regions().iter().map(|r| r.1).sum();
-        Ok(format!("resident 1 h={} kv={KV_TOKEN} index={INDEX_KEY_BYTES} mode={} mtp={} full={} mark={mark}", self.engine.z.h, self.engine.mode as u8, self.engine.mtp.is_some(), self.snapshot_bytes(68)?))
+        let fmt = std::str::from_utf8(&ikarus_kv::FORMAT).unwrap_or("?");
+        Ok(format!("resident 2 fmt={fmt} h={} kv={KV_TOKEN} index={INDEX_KEY_BYTES} mode={} mtp={} full={} mark={mark}", self.engine.z.h, self.engine.mode as u8, self.engine.mtp.is_some(), self.snapshot_bytes(68)?))
     }
     /// Snapshot from a file, for the tokens `ids`. `fill` writes exactly `bytes` bytes.
     pub fn snapshot_from(&mut self, ids: &[u32], full: bool, meta: &[u8], bytes: usize, fill: &mut dyn FnMut(&mut [u8]) -> Result<(), String>) -> Result<Snapshot<'m>, E> {

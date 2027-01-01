@@ -25,6 +25,7 @@ pub struct Lookup {
     limit: usize,
     history: Vec<u32>,
     index: HashMap<[u32; 4], Ring>,
+    cursor: Option<(usize, usize)>,
 }
 
 /// Diagnostics for minimum-match policies. Source is the exclusive end of
@@ -45,6 +46,7 @@ impl Lookup {
             limit: max_tokens,
             history: Vec::new(),
             index: HashMap::new(),
+            cursor: None,
         })
     }
 
@@ -85,6 +87,12 @@ impl Lookup {
         self.proposal(max_drafts).map_or(&[], |p| p.drafts)
     }
 
+    /// Remember the source of a matched proposal so contiguous copies stay locked
+    /// even when repeated 4-grams evict earlier entries from the 4-slot ring.
+    pub fn set_cursor(&mut self, source: usize) {
+        self.cursor = Some((source, self.confirmed_len()));
+    }
+
     /// Match the CUDA-style reference replay: skip distances below four,
     /// compare up to 16 tokens, prefer the most recent equally long match
     /// unless it offers fewer than eight known continuation tokens.
@@ -96,10 +104,12 @@ impl Lookup {
         }
         let key: &[u32; 4] = self.history[n - 4..].try_into().unwrap();
         let mut best = None;
-        for &pos in &self.index.get(key)?.0 {
-            let end = pos as usize;
-            if end == 0 || n - end < 4 {
-                continue;
+        let mut consider = |end: usize| {
+            if end < 4 || end >= n || n - end < 4 {
+                return;
+            }
+            if &self.history[end - 4..end] != key {
+                return;
             }
             let mut matched = 4;
             while matched < 16
@@ -117,7 +127,45 @@ impl Lookup {
                     drafts: &self.history[end..n.min(end + cap)],
                 });
             }
+        };
+        if let Some((prev_src, prev_n)) = self.cursor {
+            if n > prev_n {
+                consider(prev_src + (n - prev_n));
+            }
+        }
+        if let Some(ring) = self.index.get(key) {
+            for &pos in &ring.0 {
+                consider(pos as usize);
+            }
         }
         best
+    }
+}
+
+#[cfg(test)]
+mod cursor_tests {
+    use super::*;
+
+    #[test]
+    fn cursor_stays_locked_across_evicted_repeated_blocks() {
+        let mut l = Lookup::new(4096).unwrap();
+        // 10 repeated blocks with identical 8-token header [100..108] and unique payload [1000 + i, 2000 + i].
+        let mut prompt = Vec::new();
+        for i in 0..10u32 {
+            prompt.extend_from_slice(&[100, 101, 102, 103, 104, 105, 106, 107, 1000 + i, 2000 + i]);
+        }
+        l.append(0, &prompt).unwrap();
+        // Start copying block 0: after matching unique [1000, 2000], lock cursor onto block 0 -> block 1.
+        let base = l.confirmed_len();
+        l.append(base, &[100, 101, 102, 103, 104, 105, 106, 107, 1000, 2000]).unwrap();
+        let p0 = l.proposal(7).unwrap();
+        assert_eq!(p0.source, 10);
+        l.set_cursor(p0.source);
+        // Advance through the repeated header of block 1 (evicted from 4-slot ring!): cursor must still propose 1001!
+        let cur = l.confirmed_len();
+        l.append(cur, &[100, 101, 102, 103, 104, 105, 106, 107]).unwrap();
+        let p1 = l.proposal(7).unwrap();
+        assert_eq!(p1.source, 18);
+        assert_eq!(p1.drafts[0], 1001);
     }
 }

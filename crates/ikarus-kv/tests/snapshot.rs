@@ -23,7 +23,7 @@ fn live_lengths_and_tile_boundaries() {
         let l = LayerBytes::new(pos).unwrap();
         assert_eq!(
             (l.tokens, l.status, l.index_keys),
-            (pos * 528, pos * 4, tiles * 8192)
+            (pos * 520, pos * 4, tiles * 8192)
         );
     }
     for pos in [0, MAX_CONTEXT + 1, usize::MAX] {

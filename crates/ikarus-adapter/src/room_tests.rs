@@ -418,3 +418,91 @@ fn oldest_conversations_leave_a_full_disk() {
     assert_eq!(ask(&mut a, &mut s, vec![1; 9100], &mut t).unwrap().0, 0);
     assert!(ask(&mut a, &mut s, [vec![4; 9000], vec![3; 50]].concat(), &mut t).unwrap().0 >= 9000);
 }
+
+/// Aus dem Slot verdrängt, danach lange Ruhe: bis 4K weg, bis zur SSD-Grenze im RAM, darüber auf der SSD.
+#[test]
+fn displaced_conversations_below_the_disk_floor_stay_in_ram() {
+    use super::fuzz_kv_tests::Folder;
+    use std::time::Duration;
+    for (total, place) in [(4096, None), (4097, Some(Place::Ram)), (6003, Some(Place::Ram)), (16_384, Some(Place::Ram)), (16_385, Some(Place::Ssd))] {
+        let folder = Folder::new(&format!("below-floor-{total}"));
+        let mut o = folder.options(Some(600_000), 1 << 30);
+        o.min_tokens = 16_384;
+        let mut a = Adapter::new(device(1, 24, 32_768)).unwrap().with_batching(true).with_parking(2, 1 << 30).unwrap()
+            .with_rest(Some(Duration::from_secs(60))).with_disk(o).unwrap();
+        let mut s = a.scheduler().unwrap();
+        let mut t = 0;
+        // Drei der vier Antwort-Token liegen im Zustand, das letzte ist erst der nächste Anker.
+        let x = vec![1; total - 3];
+        let (_, out) = ask(&mut a, &mut s, x.clone(), &mut t).unwrap();
+        assert_eq!(out.len(), 4);
+        ask(&mut a, &mut s, vec![2; 5000], &mut t).unwrap();
+        assert!(a.kv.park.has_parked());
+        for _ in 0..4 { t += 700_000_000_000; a.rest_idle(&VirtualClock::new(t)).unwrap(); while a.storing() { a.store_some(); } }
+        assert_eq!(a.kv_view().talks.iter().find(|v| v.tokens == total).map(|v| v.place), place, "{total}");
+        assert_eq!(folder.files().len(), usize::from(place == Some(Place::Ssd)), "{total}");
+        let next = [x, out[..3].to_vec(), vec![5; 10]].concat();
+        let (cached, got) = ask(&mut a, &mut s, next.clone(), &mut t).unwrap();
+        assert_eq!(cached, if place.is_some() { total } else { 0 }, "{total}");
+        let mut fresh = Adapter::new(device(1, 24, 32_768)).unwrap();
+        let mut fs = fresh.scheduler().unwrap();
+        assert_eq!(got, ask(&mut fresh, &mut fs, next, &mut 0).unwrap().1, "{total}");
+    }
+}
+
+/// Alte SSD-Snapshots mit `IKV4G401`-Layout (`resident 1 ... kv=528`) werden unter `IKV4VH02`
+/// (`resident 2 fmt=IKV4VH02 ... kv=520`) sauber abgelehnt und unangetastet liegen gelassen,
+/// während neue `IKV4VH02`-Snapshots normal geladen werden.
+#[test]
+fn ssd_rejects_old_ikv4g401_layout_and_accepts_ikv4vh02() {
+    use super::fuzz_kv_tests::Folder;
+    let folder = Folder::new("kv-format-reject");
+    let mut old_opt = folder.options(None, 1 << 30);
+    old_opt.tag = "qwen4\nresident 1 h=2048 kv=528 index=256".into();
+    {
+        let mut a = Adapter::new(device(2, 12, 16384))
+            .unwrap()
+            .with_batching(true)
+            .with_pressure_spill()
+            .with_rest(None)
+            .with_disk(old_opt)
+            .unwrap();
+        let mut s = a.scheduler().unwrap();
+        let mut t = 0;
+        ask(&mut a, &mut s, vec![7; 9000], &mut t).unwrap();
+        a.store_all(std::time::Duration::from_secs(60));
+        assert_eq!((a.kv_view().talks.len(), folder.files().len()), (1, 1));
+    }
+    let make_new = || {
+        let mut o = folder.options(None, 1 << 30);
+        o.tag = "qwen4\nresident 2 fmt=IKV4VH02 h=2048 kv=520 index=256".into();
+        o
+    };
+    {
+        let mut b = Adapter::new(device(2, 12, 16384))
+            .unwrap()
+            .with_batching(true)
+            .with_pressure_spill()
+            .with_rest(None)
+            .with_disk(make_new())
+            .unwrap();
+        // Altes Format wird nicht geladen, Datei bleibt für alten Bau erhalten.
+        assert_eq!(b.kv_view().talks.len(), 0);
+        assert_eq!(folder.files().len(), 1);
+        let mut s = b.scheduler().unwrap();
+        let mut t = 0;
+        ask(&mut b, &mut s, vec![9; 9000], &mut t).unwrap();
+        b.store_all(std::time::Duration::from_secs(60));
+        assert_eq!((b.kv_view().talks.len(), folder.files().len()), (1, 2));
+    }
+    // Neustart mit neuem Format: genau der neue Snapshot wird geladen, der alte bleibt ignoriert.
+    let c = Adapter::new(device(2, 12, 16384))
+        .unwrap()
+        .with_batching(true)
+        .with_pressure_spill()
+        .with_rest(None)
+        .with_disk(make_new())
+        .unwrap();
+    assert_eq!(c.kv_view().talks.len(), 1);
+    assert_eq!(folder.files().len(), 2);
+}

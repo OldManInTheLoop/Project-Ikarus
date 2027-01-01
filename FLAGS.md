@@ -169,7 +169,7 @@ export IKARUS_LOOP_GUARD=abort
 
 | Variable | Description | Typical Value |
 |---|---|---|
-| `IKARUS_CPU_WORKERS` | CPU threads computing missing MoE experts in parallel with the PCIe copy engine (`0` disables). | `8` (Nano), `8,0` (Flash Next) |
+| `IKARUS_CPU_WORKERS` | CPU threads computing missing MoE experts in parallel with the PCIe copy engine (`0` disables). | `4` (Nano), `8,0` (Flash Next) |
 | `IKARUS_EXPERT_PROFILE` | Path to persistent expert usage profile (preloads hottest experts into VRAM on startup; empty disables). | `~/.local/state/ikarus/<model>.experts` |
 | `IKARUS_SHARED_HEAD` | Deduplicate shared system prompt + tool schema prefills across concurrent Qwen4 slots (`>= 2048` tokens). | `1` |
 
@@ -191,6 +191,8 @@ export IKARUS_LOOP_GUARD=abort
 | `IKARUS_INDEX_MIB` | Scratch buffer size (MiB) for `IKARUS_INDEX_FUSED=1` (`64`, `128`, or `256`). | `256` |
 | `IKARUS_QSA_SPLIT` | Use ESIMD split-16 decode attention kernel (`0` falls back to OpenCL kernel). | `1` |
 | `IKARUS_DENSE_ESIMD` | Use ESIMD dense row kernels for decode up to 8 rows (`0` disables). | `1` |
+| `IKARUS_LOOKUP_CHAIN` | Enable `LookupChain` + `O(1)` copy cursor for context repeat lookup (`0` disables; `+0 MiB` VRAM). | `1` |
+| `IKARUS_NANO_INDEX8` | Use vectorized INT8 search index keys on Mistral 5 Nano (saves ~142 MiB per 128K chat). | `0` (opt-in) |
 
 ### Safety, Logging, i18n & Diagnostics
 

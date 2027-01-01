@@ -1,6 +1,6 @@
 //! Physikalisches B70-Speicherbandbreiten- und Latenzmodell für Qwen4-35B-A3B Decode.
 //!
-//! Alle Zahlen sind aus der primären GGUF-Inventarrechnung (`b70-intel.md`) und `IKV4G401` (`#16`)
+//! Alle Zahlen sind aus der primären GGUF-Inventarrechnung (`b70-intel.md`) und `IKV4VH02`
 //! abgeleitet — keine geschätzten Wunschwerte.
 
 use crate::qsa::{QSA_LAYERS, QSA_MAX_SELECTED_GROUPS};
@@ -23,8 +23,8 @@ pub const QWEN4_B1_WEIGHT_BYTES: u64 =
 /// GDN-FP32-Zustand je Slot (Lesen + Schreiben): 30 Layer × 32 Köpfe × 128 × 128 × 4 B × 2.
 pub const QWEN4_GDN_FP32_STATE_RW_BYTES: u64 = 30 * 32 * 128 * 128 * 4 * 2;
 
-/// `IKV4G401`-Größe einer Vierergruppe in Bytes (`KV-001 #16`: 512 B INT4 + 16 B FP32-Skalen × 4 Tok).
-pub const IKV4G401_GROUP_BYTES: u64 = 2_112;
+/// `IKV4VH02`-Größe einer Vierergruppe in Bytes (512 B INT4 + 8 B FP16-Skalen × 4 Tok = 2.080 B).
+pub const KV_GROUP_BYTES: u64 = ikarus_kv::GROUP_BYTES as u64;
 
 /// Indexer-Schlüsselbytes pro Vierergruppe bei FP32 (128 × 4 B) bzw. FP16/BF16 (128 × 2 B).
 pub const QSA_INDEXER_KEY_BYTES_F32: u64 = 128 * 4;
@@ -57,7 +57,7 @@ impl B70DecodeBudget {
         let routed_scale = (8 * b).min(256) as f64 / 8.0;
         let routed_bytes = (378_404_864.0 * routed_scale) as u64;
 
-        let kv_read_bytes = b * n_qsa * selected_groups * IKV4G401_GROUP_BYTES;
+        let kv_read_bytes = b * n_qsa * selected_groups * KV_GROUP_BYTES;
         let idx_key_bytes = if indexer_f16 {
             QSA_INDEXER_KEY_BYTES_F16
         } else {

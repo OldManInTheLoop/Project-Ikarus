@@ -1,6 +1,7 @@
 // Mistral 5 Nano, Prefill: Experten und Zustand des DeltaProducts. Formate wie in nano.cl:
 //   a, mid  FP16 [Zeilen/8][K/16][8][16]
 //   Experte MXFP4: Halbbytes [N][K/2], dahinter Exponenten [N][K/32]; erst up (4096 x 768), ab `off` down (768 x 4096)
+//   down spaltenweise (ik_nano_down_columns): je 32 Spalten 768 Exponenten, dann je Spalte 384 Bytes, Byte c * 32 + i = Zeilen c * 64 + i, + 32
 #include "esimd_rows.hpp"
 #include <sycl/ext/intel/experimental/esimd/memory.hpp>
 namespace xmx = sycl::ext::intel::esimd::xmx;
@@ -36,7 +37,7 @@ ESIMD_INLINE void share(sycl::nd_item<3> it, const half_t *a, uint32_t kt, uint3
     }
     barrier();
 }
-template<int B, bool DOWN> ESIMD_INLINE void tile(sycl::nd_item<3> it, const half_t *a, const uint8_t *w, uint32_t block, const uint32_t *slot, half_t *mid, float *out, uint32_t n0, uint32_t have) {
+template<int B, bool DOWN, bool COLUMNS> ESIMD_INLINE void tile(sycl::nd_item<3> it, const half_t *a, const uint8_t *w, uint32_t block, const uint32_t *slot, half_t *mid, float *out, uint32_t n0, uint32_t have) {
     constexpr uint32_t N = DOWN ? 768 : 4096, K = DOWN ? 4096 : 768, PART = DOWN ? 1024 : 768;
     const uint8_t *ex = w + N * (K / 2);
     a += (size_t)block * (K / 16) * 128;
@@ -46,27 +47,45 @@ template<int B, bool DOWN> ESIMD_INLINE void tile(sycl::nd_item<3> it, const hal
     for (uint32_t k = 0; k < K; k += 256) {
         if (k % PART == 0) { if (k) barrier(); share(it, a, K / 16, k / 16, PART / 16, have); }
         simd<uint8_t, 256> e; // [32 Zeilen][8]
-        if constexpr (DOWN) e = x::lsc_load_2d<uint8_t, 8, 32, 1, false, false, C, C>(ex, K / 32 - 1, N - 1, K / 32 - 1, k / 32, n0);
+        if constexpr (COLUMNS) e = uint8_t(0);
+        else if constexpr (DOWN) e = x::lsc_load_2d<uint8_t, 8, 32, 1, false, false, C, C>(ex, K / 32 - 1, N - 1, K / 32 - 1, k / 32, n0);
         else e = el.template bit_cast_view<uint8_t, 32, 24>().template select<32, 1, 8, 1>(0, k / 32);
         // 2^(e - 113) als FP16. Bis e = 98 ist jeder Wert unter dem kleinsten von FP16, die Skala wird 0.
         simd<uint8_t, 256> s8 = simd<uint8_t, 256>(es::max(e, simd<uint8_t, 256>(uint8_t(98)))) - uint8_t(98);
 #pragma unroll
         for (int q = 0; q < 4; ++q) {
             // 64 Werte je Zeile, gedreht: [8 Wörter][32 Zeilen]
-            simd<uint32_t, 256> r = x::lsc_load_2d<uint32_t, 8, 32, 1, true, false, C, C>((const uint32_t *)w, K / 2 - 1, N - 1, K / 2 - 1, k / 8 + q * 8, n0);
+            simd<uint32_t, 256> r;
+            if constexpr (!COLUMNS) r = x::lsc_load_2d<uint32_t, 8, 32, 1, true, false, C, C>((const uint32_t *)w, K / 2 - 1, N - 1, K / 2 - 1, k / 8 + q * 8, n0);
             simd<uint8_t, 1024> rb = r.template bit_cast_view<uint8_t>();
+            simd<uint8_t, 32> se;
 #pragma unroll
             for (int s = 0; s < 4; ++s) {
                 simd<half_t, 512> v; // zwei Kacheln [8 Paare][16 Zeilen]
+                if constexpr (COLUMNS) if (s % 2 == 0) { // Block aus 32 Spalten: rb [32 Spalten][32 Zeilen], je Byte zählt nur das Halbbyte dieser Zeilen
+                    const uint8_t *g = w + (k / 32 + q * 2 + s / 2) * 13056;
+                    se = simd<uint8_t, 32>(es::max(simd<uint8_t, 32>(get<uint8_t, 32>(g + n0)), simd<uint8_t, 32>(uint8_t(98)))) - uint8_t(98);
+                    rb = x::lsc_load_2d<uint8_t, 32, 32, 1, false, false, C, C>(g + 768, 383, 31, 383, n0 / 64 * 32, 0);
+                }
 #pragma unroll
                 for (int c = 0; c < 2; ++c) {
-                    simd<uint16_t, 16> sc = convert<uint16_t>(simd<uint8_t, 16>(s8.template select<16, 8>(c * 128 + q * 2 + s / 2))) << 10;
+                    simd<uint8_t, 16> s1;
+                    if constexpr (COLUMNS) s1 = se.template select<16, 1>(c * 16); else s1 = s8.template select<16, 8>(c * 128 + q * 2 + s / 2);
+                    simd<uint16_t, 16> sc = convert<uint16_t>(s1) << 10;
                     simd<uint16_t, 32> s2; s2.template select<16, 2>(0) = sc; s2.template select<16, 2>(1) = sc;
                     simd<half_t, 32> sh = s2.template bit_cast_view<half_t>();
 #pragma unroll
                     for (int p = 0; p < 8; ++p) {
-                        simd<uint16_t, 16> b = convert<uint16_t>(simd<uint8_t, 16>(rb.template select<16, 4>(((s * 2 + p / 4) * 32 + c * 16) * 4 + p % 4)));
-                        simd<uint16_t, 32> t; t.template select<16, 2>(0) = b << 12; t.template select<16, 2>(1) = b << 8;
+                        simd<uint16_t, 32> t;
+                        if constexpr (COLUMNS) {
+                            const uint16_t by = n0 / 32 % 2 ? 8 : 12;
+                            const int at = (s % 2 * 16 + p * 2) * 32 + c * 16;
+                            t.template select<16, 2>(0) = convert<uint16_t>(simd<uint8_t, 16>(rb.template select<16, 1>(at))) << by;
+                            t.template select<16, 2>(1) = convert<uint16_t>(simd<uint8_t, 16>(rb.template select<16, 1>(at + 32))) << by;
+                        } else {
+                            simd<uint16_t, 16> b = convert<uint16_t>(simd<uint8_t, 16>(rb.template select<16, 4>(((s * 2 + p / 4) * 32 + c * 16) * 4 + p % 4)));
+                            t.template select<16, 2>(0) = b << 12; t.template select<16, 2>(1) = b << 8;
+                        }
                         simd<int16_t, 32> i = t.template bit_cast_view<int16_t>();
                         i = (i >> 3) & int16_t(0x8E00);
                         v.template select<32, 1>(c * 256 + p * 32) = i.template bit_cast_view<half_t>() * sh;
@@ -113,18 +132,18 @@ template<int B, bool DOWN> ESIMD_INLINE void tile(sycl::nd_item<3> it, const hal
         }
     }
 }
-template<bool DOWN> struct Tiles {
+template<bool DOWN, bool COLUMNS = false> struct Tiles {
     static ESIMD_INLINE void run(sycl::nd_item<3> it, const half_t *a, const uint8_t *pool, const uint32_t *tiles, const uint32_t *slot, half_t *mid, float *out, uint32_t off) {
         slm_init<SLM>();
         simd<uint32_t, 4> t = block_load<uint32_t, 4>(tiles + it.get_group(1) * 4, properties{alignment<4>});
         const uint32_t n0 = it.get_global_id(2) * 32, block = t[1], b = (uint32_t(t[2]) + 7) / 8;
         const uint8_t *w = pool + (size_t)uint32_t(t[0]) * 64 + off;
-        if (b > 6) tile<8, DOWN>(it, a, w, block, slot, mid, out, n0, b);
-        else if (b > 4) tile<6, DOWN>(it, a, w, block, slot, mid, out, n0, b);
-        else if (b > 3) tile<4, DOWN>(it, a, w, block, slot, mid, out, n0, b);
-        else if (b == 3) tile<3, DOWN>(it, a, w, block, slot, mid, out, n0, b);
-        else if (b == 2) tile<2, DOWN>(it, a, w, block, slot, mid, out, n0, b);
-        else tile<1, DOWN>(it, a, w, block, slot, mid, out, n0, b);
+        if (b > 6) tile<8, DOWN, COLUMNS>(it, a, w, block, slot, mid, out, n0, b);
+        else if (b > 4) tile<6, DOWN, COLUMNS>(it, a, w, block, slot, mid, out, n0, b);
+        else if (b > 3) tile<4, DOWN, COLUMNS>(it, a, w, block, slot, mid, out, n0, b);
+        else if (b == 3) tile<3, DOWN, COLUMNS>(it, a, w, block, slot, mid, out, n0, b);
+        else if (b == 2) tile<2, DOWN, COLUMNS>(it, a, w, block, slot, mid, out, n0, b);
+        else tile<1, DOWN, COLUMNS>(it, a, w, block, slot, mid, out, n0, b);
     }
 };
 struct ik_nano_up {
@@ -133,6 +152,9 @@ struct ik_nano_up {
 struct ik_nano_down {
     const half_t *a; const uint8_t *pool; const uint32_t *tiles, *slot; float *out; uint32_t off;
     void operator()(sycl::nd_item<3> it) const SYCL_ESIMD_KERNEL { Tiles<true>::run(it, a, pool, tiles, slot, nullptr, out, off); } };
+struct ik_nano_down_columns {
+    const half_t *a; const uint8_t *pool; const uint32_t *tiles, *slot; float *out; uint32_t off;
+    void operator()(sycl::nd_item<3> it) const SYCL_ESIMD_KERNEL { Tiles<true, true>::run(it, a, pool, tiles, slot, nullptr, out, off); } };
 
 // ---- DeltaProduct: Zustand über alle Zeilen. ----
 // Eine Gruppe je Kopf, vier Wertzeilen je Thread: Die Threads einer Gruppe teilen sich die Schlüssel im L1, und zwei Threads lasten eine
@@ -395,5 +417,5 @@ ATTENTION(ik_nano_attn_i4, true) ATTENTION(ik_nano_attn_f32, false)
 void ikarus_instantiate_esimd_nano(sycl::queue &q) {
     sycl::nd_range<3> r({1, 1, 1}, {1, 1, 1});
 #define GO(T) q.submit([&](sycl::handler &h) { h.parallel_for<T>(r, T{}); });
-    GO(ik_nano_up) GO(ik_nano_down) GO(ik_nano_dp) GO(ik_nano_attn_i4) GO(ik_nano_attn_f32)
+    GO(ik_nano_up) GO(ik_nano_down) GO(ik_nano_down_columns) GO(ik_nano_dp) GO(ik_nano_attn_i4) GO(ik_nano_attn_f32)
 }

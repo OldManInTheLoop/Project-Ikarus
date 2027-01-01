@@ -9,7 +9,7 @@
   <a href="README.it.md">Italiano</a>
 </p>
 
-<h1 align="center">Project: Ikarus — <code>v0.1.1</code></h1>
+<h1 align="center">Project: Ikarus — <code>v0.1.2</code></h1>
 
 <p align="center">
   <strong>Von Grund auf in Rust gebauter LLM-Inferenzserver ausschliesslich für Intel Arc Pro B70 &amp; B60 GPUs</strong><br>
@@ -34,7 +34,7 @@
 
 > **Plattform- & Hardware-Scope:** Ikarus läuft **ausschliesslich unter Linux (`x86_64`)** (Windows und macOS werden nicht unterstützt und sind nicht geplant) und richtet sich **ausschliesslich an Intel Arc Pro B70 und Intel Arc Pro B60 Karten**, da ich nur auf diesen Karten entwickeln und testen kann. Sowohl die **Intel Arc Pro B70 (32 GB)** als auch die **Intel Arc Pro B60 (24 GB)** sind gebenchmarkt und im mehrstündigen Dauerbetrieb geprüft (27,4 h auf B70, 17,5 h auf B60 — je 0 Fehler). Andere GPUs (NVIDIA, AMD, Apple Silicon, ältere Intel Arc A-Serie) werden nicht unterstützt und sind nicht geplant.
 
-Ein einziges Binary (`v0.1.1`, 28.12.2026) bedient drei unterschiedliche Modellarchitekturen — immer ein aktives Modell zur gleichen Zeit — über **OpenAI**- und **Anthropic**-APIs inklusive Tool-Calling, Vision, Multi-Token Prediction (MTP) und einem eingebauten **4-sprachigen Live-Monitor (DE / EN / IT / FR)** ohne externe Abhängigkeiten.
+Ein einziges Binary (`v0.1.2`, 01.01.2027) bedient drei unterschiedliche Modellarchitekturen — immer ein aktives Modell zur gleichen Zeit — über **OpenAI**- und **Anthropic**-APIs inklusive Tool-Calling, Vision, Multi-Token Prediction (MTP) und einem eingebauten **4-sprachigen Live-Monitor (DE / EN / IT / FR)** ohne externe Abhängigkeiten.
 
 <p align="center">
   <img src="assets/monitor-live.png" alt="Ikarus Live-Monitor im Betrieb mit Mistral 5 Nano auf Intel Arc Pro B70" width="100%"><br>
@@ -94,7 +94,21 @@ Alle Durchsatzwerte sind clientseitige Mediane auf einer **Intel Arc Pro B70 (32
 
 > **Wichtiger Treiberhinweis:** Frühere Versionen der Intel Compute Runtime, von IGC, Level Zero oder des Linux-`xe`-Kernels **können auf Xe2 / Battlemage fehlerhaft sein** (z. B. GPU-Hänger, Fehlkompilierungen oder Instabilitäten). Bitte mindestens den oben geprüften Stand (`26.44.40734.8-0` / IGC `2.43.9` / Linux `xe` `7.3+`) oder neuer verwenden.
 
-### 1. Ausgabe- & Eingabetempo (1 Client vs. 8 gleichzeitige Clients)
+### 1. Aktuelle `v0.1.2`-Benchmark-Karten (`8aa1eba`, B70, 01.01.2027)
+
+Gemessen auf **Intel Arc Pro B70 (32 GB)** mit `vh_int4_fp16`-KV (`IKV4VH02`, Qwen4 & Flash Next), geteilten GDN-Zustandsplätzen + vektorisiertem INT8-Index (`IKARUS_NANO_INDEX8`, Nano), `LookupChain` + `O(1)`-Copy-Cursor und Nano `WINDOW=8` (`DP_RING=12`):
+
+| Qwen4-35B-A3B (`454 tok/s`) | Mistral 5 Nano 95B (`295 tok/s`) | Qwen3.8-Flash-Next (`207 tok/s`) |
+|---|---|---|
+| [![Qwen4-35B-A3B B70 Benchmark-Karte](assets/card-b70-qwen4.png)](assets/card-b70-qwen4.png) | [![Mistral 5 Nano 95B B70 Benchmark-Karte](assets/card-b70-nano.png)](assets/card-b70-nano.png) | [![Qwen3.8-Flash-Next B70 Benchmark-Karte](assets/card-b70-flash.png)](assets/card-b70-flash.png) |
+
+| Modell (`v0.1.2`, B70 32 GB) | VRAM-Experten | JSON Copy | Structured JSON | Coding | Conversation | Prose | Prefill (14–18K / 32–41K) | 7 parallele Chats |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| **Qwen4-35B-A3B** (`MTP K=6`, `VH-INT4`) | **256 / 256** | **454,5** | **337,9** | **277,6** | **193,7** | **158,5** | 8.040 / 7.890 tok/s | **387,3 tok/s** |
+| **Mistral 5 Nano 95B** (`MTP K=3`, `Index INT8`) | **264 / 512** | **294,8** | **176,2** | **148,0** | **125,3** | **141,0** | 5.070 / 4.968 tok/s | **265,6 tok/s** |
+| **Qwen3.8-Flash-Next** (`MTP K=3`, `VH-INT4`) | **301 / 512** | **207,4** | **114,4** | **119,0** | **97,4** | **89,8** | 3.803 / 4.277 tok/s | **185,3 tok/s** |
+
+### 2. Basis-Ausgabe- & Eingabetempo (`v0.1.0`, 1 Client vs. 8 gleichzeitige Clients)
 
 ![Ikarus v0.1.0-alpha Ausgabetempo auf Intel Arc Pro B70](assets/bench-throughput.svg)
 
@@ -225,7 +239,7 @@ Vollständige direkte `ikarus-server`-Startkonfigurationen für alle drei Modell
 ---
 
 <a id="bekannte-grenzen"></a>
-## Bekannte Grenzen (`v0.1.1`)
+## Bekannte Grenzen (`v0.1.2`)
 
 - **Plattform- & Hardware-Scope:** **Nur Linux (`x86_64`)** (Windows und macOS werden nicht unterstützt und sind nicht geplant) und ausschliesslich für **Intel Arc Pro B70** und **Intel Arc Pro B60** gebaut und getestet (nur diese Karten stehen zum Testen zur Verfügung; andere GPUs werden nicht unterstützt und sind nicht geplant).
 - **Restabstand zur B70-Roofline:** ~1,2 ms/Schritt ausserhalb der GPU-Kernelzeiten und der Sprung von 4 auf 5 Zeilen (+2,4 ms) bei Qwen4 sind bekannte Optimierungsziele.

@@ -2,7 +2,7 @@
 // Jede Zeile holt genau ihre 512 Gruppen zu 4 Einträgen und den Rest der laufenden Gruppe. Der frühere Kernel lud für 16 Zeilen die
 // Vereinigung ihrer Gruppen, die mit der Länge des Textes wächst, und rechnete 4 der 12 Köpfe doppelt.
 // Verteiltes Laden liefert Schlüssel und Werte schon wie B für DPAS, gedreht wird nichts.
-//   qg [Zeile][24][512] FP32: Q, dann Gate; history [Token][528]: K, V je [2][128] zu 4 Bit, Skalen K [2], V [2]; groups [Zeile][512]
+//   qg [Zeile][24][512] FP32: Q, dann Gate; history [Token][520]: K, V (Hadamard-H256) je [2][128] zu 4 Bit, Skalen K [2], V [2] (FP16); groups [Zeile][512]
 // SLM: Anteile FP16 [Kachel][12][16], Höchstwert je Kachel und Kopf, je Thread Höchstwert und Summe; zuletzt vorn die Teilsummen.
 #include "esimd_rows.hpp"
 #include <sycl/ext/intel/experimental/esimd/memory.hpp>
@@ -12,12 +12,41 @@ namespace es = sycl::ext::intel::esimd;
 using half_t = sycl::half;
 constexpr auto C = x::cache_hint::cached;
 constexpr auto WB = x::cache_hint::write_back;
-constexpr uint32_t THREADS = 16, HEADS = 12, TOP = 512, TILES = TOP / 4 + 1, KV = 528, SHARE = HEADS * 32;
+constexpr uint32_t THREADS = 16, HEADS = 12, TOP = 512, TILES = TOP / 4 + 1, KV = 520, SHARE = HEADS * 32;
 constexpr uint32_t MOST = TILES * SHARE, SUMS = MOST + TILES * 64, SLM = SUMS + THREADS * 128;
 constexpr float NEG = -1e30f;
 
+#ifndef CHECK_ON_CPU
+template <int HALF>
+ESIMD_INLINE simd<float, 256> fwht_stage_256(simd<float, 256> v) {
+    constexpr int BLOCKS = 256 / (2 * HALF);
+    auto m = v.template bit_cast_view<float, BLOCKS, 2 * HALF>();
+    simd<float, 128> a = m.template select<BLOCKS, 1, HALF, 1>(0, 0).template bit_cast_view<float>();
+    simd<float, 128> b = m.template select<BLOCKS, 1, HALF, 1>(0, HALF).template bit_cast_view<float>();
+    simd<float, 128> s = a + b;
+    simd<float, 128> d = a - b;
+    simd<float, 256> out;
+    auto mo = out.template bit_cast_view<float, BLOCKS, 2 * HALF>();
+    mo.template select<BLOCKS, 1, HALF, 1>(0, 0) = s.template bit_cast_view<float, BLOCKS, HALF>();
+    mo.template select<BLOCKS, 1, HALF, 1>(0, HALF) = d.template bit_cast_view<float, BLOCKS, HALF>();
+    return out;
+}
+
+ESIMD_INLINE simd<float, 256> fwht256_simd(simd<float, 256> v) {
+    v = fwht_stage_256<1>(v);
+    v = fwht_stage_256<2>(v);
+    v = fwht_stage_256<4>(v);
+    v = fwht_stage_256<8>(v);
+    v = fwht_stage_256<16>(v);
+    v = fwht_stage_256<32>(v);
+    v = fwht_stage_256<64>(v);
+    v = fwht_stage_256<128>(v);
+    return v * 0.0625f;
+}
+#endif
+
 template<int N> ESIMD_INLINE simd<uint32_t, N * 16> at16(const void *p, simd<uint32_t, 16> at) { return x::lsc_gather<uint32_t, N, x::lsc_data_size::u32, C, C, 16, uint32_t>((const uint32_t *)p, at); }
-ESIMD_INLINE simd<float, 16> floats(const void *p, simd<uint32_t, 16> at) { simd<uint32_t, 16> v = at16<1>(p, at); return v.template bit_cast_view<float>(); }
+ESIMD_INLINE simd<float, 16> halves(const void *p, simd<uint32_t, 16> at) { simd<uint32_t, 16> u = x::lsc_gather<uint32_t, 1, x::lsc_data_size::u16u32, C, C, 16, uint32_t>((const uint32_t *)p, at); simd<uint16_t, 16> h = convert<uint16_t>(u); simd<half_t, 16> hv = h.template bit_cast_view<half_t>(); return convert<float>(hv); }
 // Halbbyte (mit Vorzeichen) in den Bits 6 bis 9: Als FP16 mit dem Exponenten von 16 ist das 24 + Wert.
 ESIMD_INLINE simd<half_t, 256> nibbles(simd<uint16_t, 256> t) {
     t = (t & uint16_t(0x3C0)) ^ uint16_t(0x4E00);
@@ -59,7 +88,7 @@ template <int N, int Q> struct split_base {
         const uint32_t part = it.get_group(0), kvh = part / (Q / 2 / N), h0 = part * N, r = it.get_group(1), sp = it.get_group(2), parts = it.get_group_range(2);
         const uint32_t full = pos / 4, tail = pos % 4, chosen = full < TOP ? full : TOP, whole = (chosen + 3) / 4, tiles = whole + (tail ? 1 : 0);
         const uint32_t *g = groups + (size_t)r * TOP;
-        const uint8_t *ks = history + 128 * kvh, *vs = history + 256 + 128 * kvh, *scales = history + 512 + 4 * kvh;
+        const uint8_t *ks = history + 128 * kvh, *vs = history + 256 + 128 * kvh, *scales = history + 512 + 2 * kvh;
         const float *q0 = qg + ((size_t)r * Q + h0) * 512;
         const simd<uint32_t, 16> ramp(0u, 1u);
         simd<uint16_t, 32> by = simd<uint16_t, 2>(6, uint16_t(-4)).template replicate<16>();
@@ -86,7 +115,7 @@ template <int N, int Q> struct split_base {
             const simd<uint32_t, 16> p = tok * KV;
             const simd_mask<16> gone = ramp >= have;
             if ((tok >= pos).any() || (at16<1>(status, simd<uint32_t, 16>(tok * 4)) != 0u).any()) { ok = false; break; }
-            const simd<float, 16> f = floats(scales, p) * 0.0625f, fv = floats(scales + 8, p);
+            const simd<float, 16> f = halves(scales, p) * 0.0625f, fv = halves(scales + 4, p);
             simd<float, N * 16> d = 0.f;
 #pragma unroll
             for (uint32_t k = 0; k < 256; k += 64) {
@@ -180,7 +209,7 @@ struct ik_qsa_rows {
         const uint32_t lid = it.get_local_id(2), kvh = it.get_group(2), r = it.get_group(1), pos = first + r + 1, full = pos / 4, tail = pos % 4;
         const uint32_t tiles = TOP / 4 + (tail ? 1 : 0);
         const uint32_t *g = groups + (size_t)r * TOP;
-        const uint8_t *ks = history + 128 * kvh, *vs = history + 256 + 128 * kvh, *scales = history + 512 + 4 * kvh;
+        const uint8_t *ks = history + 128 * kvh, *vs = history + 256 + 128 * kvh, *scales = history + 512 + 2 * kvh;
         const float *q0 = qg + ((size_t)r * 24 + kvh * HEADS) * 512;
         const simd<uint32_t, 16> ramp(0u, 1u);
         simd<uint16_t, 32> by = simd<uint16_t, 2>(6, uint16_t(-4)).template replicate<16>(); // unteres, dann oberes Halbbyte
@@ -201,7 +230,7 @@ struct ik_qsa_rows {
                 simd_mask<16> gone = false;
                 if (t == TOP / 4) gone = ramp >= tail;
                 if ((tok >= pos).any() || (at16<1>(status, simd<uint32_t, 16>(tok * 4)) != 0u).any()) { ok = false; break; }
-                const simd<float, 16> f = floats(scales, p) * 0.0625f;
+                const simd<float, 16> f = halves(scales, p) * 0.0625f;
                 simd<float, 192> acc = 0.f;
                 for (uint32_t k = 0; k < 256; k += 64) {
                     simd<uint32_t, 128> w = at16<8>(ks, p + k / 2);
@@ -263,7 +292,7 @@ struct ik_qsa_rows {
         // Anteile zum Höchstwert der Zeile, gleich mit der Skala der Werte.
         for (uint32_t t = lid; t < tiles; t += THREADS) {
             simd<half_t, 192> e = share(t);
-            const simd<float, 16> most = es::exp(simd<float, 16>(x::lsc_slm_block_load<float, 16>(MOST + t * 64) - top)), f = floats(scales + 8, entries(g, t, full, tail) * KV);
+            const simd<float, 16> most = es::exp(simd<float, 16>(x::lsc_slm_block_load<float, 16>(MOST + t * 64) - top)), f = halves(scales + 4, entries(g, t, full, tail) * KV);
 #pragma unroll
             for (int h = 0; h < HEADS; ++h) {
                 simd<float, 16> v = convert<float>(simd<half_t, 16>(e.template select<16, 1>(h * 16)));
@@ -306,6 +335,9 @@ struct ik_qsa_rows {
         barrier();
         const simd<float, 16> f = ok ? simd<float, 16>(es::inv(sum)) : simd<float, 16>(std::numeric_limits<float>::quiet_NaN());
         const uint32_t other = (lid ^ 8) * 1024;
+        // Alle 12 Köpfe x 256 Werte in SLM [16384..28672) (<= SLM = 59840) sammeln, damit jeder Kopf
+        // vor der komponentenweisen Gate-Multiplikation vollständig per fwht256 rücktransformiert wird.
+        constexpr uint32_t HBUF = 16384;
 #pragma unroll
         for (int d = 0; d < 2; ++d) {
             simd<float, 96> v = acc.template select<96, 1>(d * 192), o;
@@ -316,9 +348,21 @@ struct ik_qsa_rows {
 #pragma unroll
             for (int h = 0; h < 6; ++h) {
                 const uint32_t head = part * 6 + h, at = c * 32 + d * 16;
-                simd<float, 16> gate = x::lsc_block_load<float, 16, x::lsc_data_size::default_size, C, C>(q0 + head * 512 + 256 + at);
-                simd<float, 16> y = v.template select<16, 1>(h * 16) * float(f[head]) * es::inv(simd<float, 16>(es::exp(simd<float, 16>(-gate)) + 1.f));
-                x::lsc_block_store<float, 16, x::lsc_data_size::default_size, WB, WB>(out + ((size_t)r * 24 + kvh * HEADS + head) * 256 + at, y);
+                x::lsc_slm_block_store<float, 16>(HBUF + head * 1024 + at * 4, simd<float, 16>(v.template select<16, 1>(h * 16)));
+            }
+        }
+        barrier();
+        if (lid < HEADS) {
+            simd<float, 256> hv;
+#pragma unroll
+            for (int k = 0; k < 4; ++k) hv.template select<64, 1>(k * 64) = x::lsc_slm_block_load<float, 64>(HBUF + lid * 1024 + k * 256);
+            simd<float, 256> y = fwht256_simd(hv) * float(f[lid]);
+#pragma unroll
+            for (int k = 0; k < 16; ++k) {
+                const uint32_t at = k * 16;
+                simd<float, 16> gate = x::lsc_block_load<float, 16, x::lsc_data_size::default_size, C, C>(q0 + lid * 512 + 256 + at);
+                simd<float, 16> out16 = y.template select<16, 1>(at) * es::inv(simd<float, 16>(es::exp(simd<float, 16>(-gate)) + 1.f));
+                x::lsc_block_store<float, 16, x::lsc_data_size::default_size, WB, WB>(out + ((size_t)r * 24 + kvh * HEADS + lid) * 256 + at, out16);
             }
         }
     }

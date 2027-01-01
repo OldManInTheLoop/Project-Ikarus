@@ -105,6 +105,7 @@ fn main() {
             let l = e.step(&mut ring, &[*id], true).unwrap().unwrap().logits;
             for v in l { std::io::Write::write_all(&mut o, &v.to_le_bytes()).unwrap(); }
         }
+        if let Some(s) = e.pool_stats() { println!("fehlende Experten {}, davon auf der CPU gerechnet {}", s.missed, s.cpu); }
         return;
     }
     if let Ok(v) = std::env::var("IKARUS_KURZ") {
